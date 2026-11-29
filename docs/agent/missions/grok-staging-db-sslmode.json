@@ -56,7 +56,11 @@
       "resources": [
         "Staging Postgres sessions opened by GitHub Actions runbooks and delivery jobs"
       ],
-      "routes": [],
+      "routes": [
+        "ops-readonly and ops-write runbooks that open a staging database session",
+        "Database steps of staging-automerge, staging-delivery and Verify staging merge",
+        "generate_staging_state database snapshot"
+      ],
       "dependencies": [
         "staging at 69ae083b or later"
       ],
