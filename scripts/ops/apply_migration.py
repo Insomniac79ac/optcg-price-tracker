@@ -213,8 +213,10 @@ def staging_engine(*, writable):
     def connect():
         try:
             return psycopg.connect(**kwargs)
-        except Exception:
-            raise common.Refused("staging database connection failed") from None
+        except Exception as error:
+            # Class only (tls, auth, network, ...): driver messages can carry host and user.
+            from generate_staging_state import db_failure_class
+            raise common.Refused(f"staging database connection failed ({db_failure_class(error)})") from None
 
     return sqlalchemy.create_engine("postgresql+psycopg://", creator=connect,
                                     poolclass=sqlalchemy.pool.NullPool), guard

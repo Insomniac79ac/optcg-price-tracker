@@ -254,6 +254,8 @@ def main(argv=None):
     try:
         from sqlalchemy import URL, create_engine
 
+        from ops import db as ops_db  # function-local, as in generate_staging_state
+
         url = URL.create(
             "postgresql+psycopg",
             username=values["PGUSER"],
@@ -261,6 +263,7 @@ def main(argv=None):
             host=proxies[0]["domain"],
             port=proxies[0]["proxyPort"],
             database=values["PGDATABASE"],
+            query=ops_db.url_query(),  # the sslmode floor (owner t789u)
         )
         engine = create_engine(
             url,
@@ -287,7 +290,8 @@ def main(argv=None):
         raise
     except Exception as exc:
         raise state.VerificationError(
-            "RAW additive migration failed: " + type(exc).__name__
+            # Class and type only (tls, auth, network, ...); never the driver message.
+            "RAW additive migration failed: " + state.db_failure_class(exc)
         ) from None
     finally:
         values.clear()

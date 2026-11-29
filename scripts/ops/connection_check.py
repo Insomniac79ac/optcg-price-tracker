@@ -42,8 +42,7 @@ def run(out_dir):
 
     proxy, variables = ops_db.resolve()
     try:
-        kwargs = ops_db.connect_kwargs(proxy, variables)
-        kwargs["sslmode"] = "require"
+        kwargs = ops_db.connect_kwargs(proxy, variables)  # sslmode floor: require
     finally:
         variables.clear()
     try:

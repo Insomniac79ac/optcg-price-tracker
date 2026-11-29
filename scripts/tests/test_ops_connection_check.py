@@ -13,10 +13,8 @@ from ops import connection_check  # noqa: E402
 from ops import db as ops_db  # noqa: E402
 
 
-def _connect_kwargs(proxy, variables, statement_timeout_ms=60000):
-    return dict(host=proxy["domain"], port=proxy["proxyPort"], user=variables["PGUSER"],
-                password=variables["PGPASSWORD"], dbname=variables["PGDATABASE"], connect_timeout=15,
-                options=ops_db.options(statement_timeout_ms))
+# The real builder, captured before any patch: the check must get the sslmode floor from it.
+_connect_kwargs = ops_db.connect_kwargs
 
 
 class ConnectionCheck(unittest.TestCase):
