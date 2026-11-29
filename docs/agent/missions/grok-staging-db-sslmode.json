@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "mission": "Every staging database client under scripts/ asks for an encrypted session: sslmode require or stricter, set by two shared helpers in scripts/ops/db.py (keyword arguments and URLs). A missing setting becomes require; disable, allow, prefer, empty or unknown is refused, never upgraded; an environment variable cannot weaken it. Adds a read-only connection check script that is not wired into a workflow, unit tests and a guard test. No Railway, proxy or image change. Owner approval is under security_or_secrets_policy only. see private review",
+  "classification": "RED",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": true,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "owner_approvals": {
+    "security_or_secrets_policy": "https://github.com/Insomniac79ac/content-pipeline/blob/b39b2f1ebdf201d947efef3e522870a2ab56b045/ops/decisions.md#L757"
+  },
+  "impacts": [
+    {
+      "files": [
+        "scripts/ops/db.py",
+        "scripts/ops/apply_migration.py",
+        "scripts/ops/catalogue_import.py",
+        "scripts/ops/connection_check.py",
+        "scripts/generate_staging_state.py",
+        "scripts/deploy_staging_collectors.py",
+        "scripts/verify_staging_delivery.py",
+        "scripts/apply_staging_raw_dependency.py",
+        "scripts/yuyu_identity_capture_enqueue.py",
+        "scripts/snkr_storage_canary.py"
+      ],
+      "effects": [
+        "infrastructure"
+      ],
+      "reason": "Staging database connections in the ops runbooks, the state generator and the delivery scripts go through the shared helpers with sslmode require; connect failures report a class only. Session options, read-only settings and queries are unchanged."
+    },
+    {
+      "files": [
+        "scripts/tests/test_staging_db_sslmode.py",
+        "scripts/tests/test_ops_connection_check.py",
+        "scripts/tests/test_ops_catalogue_import.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Helper floor, refusal of weaker modes, environment override, URL parsing, each in-scope call site, connect failure classes, and a guard over scripts/ (tests excluded, two named exceptions)."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "Staging Postgres sessions opened by GitHub Actions runbooks and delivery jobs"
+      ],
+      "routes": [],
+      "dependencies": [
+        "staging at 69ae083b or later"
+      ],
+      "deployment_impact": "No API, website, collector or schema change. changed_runtime_inputs is empty for snkrdunk and yuyutei (import-graph). The push-triggered Verify staging merge is the first live use. see private review",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 30
+    },
+    "recovery": {
+      "artifact": "69ae083b9f63e918d195b01adb3847641b122828",
+      "procedure": "Native revert PR of this merge with its own docs/agent/missions/<name>.json, pushed and ready before the hand merge.",
+      "trigger": "Verify staging merge or any runbook reports a staging database connection failure of class tls after this merge.",
+      "backup": "Not applicable: no schema or row change.",
+      "validation": [
+        "scripts/tests/test_staging_db_sslmode.py",
+        "scripts/tests/test_ops_connection_check.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "scripts/verify_staging_delivery.py"
+      ],
+      "observation_window": "see private review"
+    }
+  },
+  "diff_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}
