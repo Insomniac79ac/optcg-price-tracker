@@ -84,5 +84,5 @@
       "observation_window": "The next scheduled health-alert staging-state run after delivery shows operational_detail in its ops-summary, with values equal to its CURRENT_STATE.yaml."
     }
   },
-  "diff_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  "diff_sha256": "c87386a4207a3b5d59345f4898dfe8a751bf13e967aaac5195d4305535c35a7c"
 }
