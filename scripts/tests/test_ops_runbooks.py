@@ -1428,6 +1428,31 @@ class StagingStateSummary(unittest.TestCase):
         out = staging_state.summary(self.snapshot([]), {"repository": {"sha": "h"}}, {"mission_actions": []})
         self.assertIsNone(out["quarantined_refresh_work"])
 
+    def test_degraded_status_carries_its_reasons_backoff_and_failure_classes(self):
+        # Shape of staging-state 46224809435 (29 Nov 2026 12:27 MYT): SNKRDUNK DEGRADED with 56 in
+        # backoff and 743 transient failures in 24 h; the summary said only "DEGRADED".
+        snapshot = self.snapshot([])
+        snapshot["operational_health"]["snkrdunk"] = {
+            "status": "DEGRADED", "reasons": ["backoff", "deadline_misses", "due_work_deficit"],
+            "due_work": {"backoff": 56, "overdue": 137, "first_collection_pending": 0}}
+        snapshot["snkrdunk"] = {"due_work": {"outcomes": [
+            {"name": "snkrdunk", "kind": "refresh", "outcome": "captured", "attempts": 191, "latest": "a"},
+            {"name": "snkrdunk", "kind": "refresh", "outcome": "no_listing", "attempts": 189, "latest": "b"},
+            {"name": "snkrdunk", "kind": "refresh", "outcome": "transient_failure", "attempts": 743,
+             "latest": "2026-11-29T01:06:35Z"},
+            {"name": "snkrdunk", "kind": "discovery", "outcome": "failed", "attempts": 1, "latest": "c"}]}}
+        out = staging_state.summary(snapshot, {"repository": {"sha": "h"}}, {"mission_actions": []})
+        self.assertEqual(out["operational_health"]["snkrdunk"], "DEGRADED")
+        self.assertEqual(out["operational_detail"]["snkrdunk"], {
+            "reasons": ["backoff", "deadline_misses", "due_work_deficit"], "backoff": 56, "overdue": 137,
+            "refresh_failures_24h": {"transient_failure": {"attempts": 743, "latest": "2026-11-29T01:06:35Z"}}})
+
+    def test_detail_is_empty_not_missing_when_the_snapshot_has_no_counts(self):
+        out = staging_state.summary(self.snapshot([]), {"repository": {"sha": "h"}}, {"mission_actions": []})
+        self.assertEqual(out["operational_detail"], {
+            "yuyu": {"reasons": [], "backoff": 0, "overdue": 0, "refresh_failures_24h": {}}})
+        self.assertEqual(out["operational_health"], {"yuyu": "HEALTHY"})
+
 
 if __name__ == "__main__":
     unittest.main()
