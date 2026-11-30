@@ -43,5 +43,43 @@ def summary(snapshot, evidence, health):
             },
             "operational_health": {k: snapshot["operational_health"][k]["status"]
                                    for k in ("yuyu", "snkrdunk") if k in snapshot["operational_health"]},
+            "operational_detail": operational_detail(snapshot),
             "raw_health_actions": len(health["mission_actions"]),
             "evidence_sha256": snapshot["evidence"]["sha256"]}
+
+
+# Outcomes that count as a successful check; everything else in the 24 h attempt list is a failure class.
+_SUCCESS_OUTCOMES = frozenset({"captured", "no_listing"})
+
+
+def operational_detail(snapshot):
+    """Why each source has the status it has, next to the status (CEO 2026-11-28 10:55 MYT).
+
+    One item in backoff turns SNKRDUNK DEGRADED, and the bare status read twice as "SNKRDUNK
+    broken". This copies, per source, the snapshot's own reasons, the backoff and overdue counts,
+    and the 24 h refresh attempts by failed outcome (latest attempt time with each). Reporting
+    only: every value is already in CURRENT_STATE.yaml; no threshold or status rule changes. The
+    failure classes are the source's failed refresh attempts in 24 h, not a per-item reason for
+    the items now in backoff, which the snapshot does not carry.
+    """
+    health = snapshot.get("operational_health") or {}
+    detail = {}
+    for alias in ("yuyu", "snkrdunk"):
+        section = health.get(alias)
+        if not isinstance(section, dict):
+            continue
+        due = section.get("due_work") or {}
+        outcomes = ((snapshot.get(alias) or {}).get("due_work") or {}).get("outcomes") or []
+        failures = {
+            row["outcome"]: {"attempts": row.get("attempts"), "latest": row.get("latest")}
+            for row in outcomes
+            if isinstance(row, dict) and row.get("kind") == "refresh"
+            and row.get("outcome") and row["outcome"] not in _SUCCESS_OUTCOMES
+        }
+        detail[alias] = {
+            "reasons": list(section.get("reasons") or []),
+            "backoff": due.get("backoff", 0) or 0,
+            "overdue": due.get("overdue", 0) or 0,
+            "refresh_failures_24h": failures,
+        }
+    return detail

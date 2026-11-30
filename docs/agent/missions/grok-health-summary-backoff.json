@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "mission": "GREEN backlog item (CEO decision 2026-11-28 10:55 MYT, content-pipeline ops/decisions.md L800): the staging-state ops-summary shows, next to each source's status, the status reasons, the backoff and overdue counts, and the last 24 h refresh attempts by failed outcome with the latest time. Reporting only: every value is already in the CURRENT_STATE.yaml the same run writes. No threshold, status rule, query, schema, collector or fleet change.",
+  "target": "staging",
+  "classification": "GREEN",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "scripts/ops/staging_state.py"
+      ],
+      "effects": [
+        "state_observation"
+      ],
+      "reason": "summary() gains operational_detail, built only from the snapshot it already holds (operational_health.<source>.reasons and due_work, <source>.due_work.outcomes). The existing summary keys and values are unchanged."
+    },
+    {
+      "files": [
+        "scripts/tests/test_ops_runbooks.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Two StagingStateSummary tests: a DEGRADED SNKRDUNK in the shape of staging-state 46224809435, and a snapshot with no counts."
+    },
+    {
+      "files": [
+        "docs/agent/OPS_RUNBOOKS.md"
+      ],
+      "effects": [
+        "documentation"
+      ],
+      "reason": "The ops-summary paragraph names the new operational_detail annotation."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "ops-readonly staging-state summary annotation"
+      ],
+      "routes": [
+        "None new: the same read-only staging-state run"
+      ],
+      "dependencies": [
+        "staging at a7e8e123 or later",
+        "no other DATA delivery running or armed (one at a time)"
+      ],
+      "deployment_impact": "None live: an ops runbook script change. changed_runtime_inputs for snkrdunk and yuyutei to be confirmed empty before the PR opens.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 30
+    },
+    "recovery": {
+      "artifact": "a7e8e1239986a632e8b6e890f78093f4ac1aae9c",
+      "procedure": "Native revert PR with its own mission file.",
+      "trigger": "A staging-state run fails, or its summary drops or changes an existing key.",
+      "backup": "Not applicable: no schema change and no row written.",
+      "validation": [
+        "scripts/tests/test_ops_runbooks.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "scripts/ops/staging_state.py"
+      ],
+      "observation_window": "The next scheduled health-alert staging-state run after delivery shows operational_detail in its ops-summary, with values equal to its CURRENT_STATE.yaml."
+    }
+  },
+  "diff_sha256": "c87386a4207a3b5d59345f4898dfe8a751bf13e967aaac5195d4305535c35a7c"
+}

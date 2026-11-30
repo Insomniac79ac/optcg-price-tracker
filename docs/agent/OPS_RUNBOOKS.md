@@ -44,7 +44,10 @@ file contains a known secret value.
 | `capture-batch-preview` | `count` (up to; empty = 50) | The `enqueue-capture-batch` plan with every candidate judged, read-only: exclusion breakdown, the batch, its SHA-256 and storage fit | `plan.json`, `replan.json`, `approved-list.json`, `storage-fit.json` |
 
 The `ops-summary` annotations carry what a check needs without the artifact: `staging-state`
-adds `quarantined_refresh_work` (count, oldest blocked-since), `official-images-status` adds
+adds `quarantined_refresh_work` (count, oldest blocked-since) and `operational_detail` (per
+source: the status reasons, the backoff and overdue counts, and the last 24 h refresh attempts by
+failed outcome with the latest time, so a DEGRADED from one item in backoff reads as that and not
+as a broken source; reporting only, no status rule changes), `official-images-status` adds
 `recent_runs` (status and start time of each of the last 5 mirror runs), and `db-diagnostic` adds
 `rows` (each statement as `columns` plus `rows`, in file order while they fit 18,000 characters;
 the rest are named in `rows_omitted` and stay in the artifact).
