@@ -171,15 +171,10 @@ def database_snapshot(expected_revisions=None):
     # Fetch freshly scoped credentials into memory; never log or save this response.
     variables = service_variables(POSTGRES)
     try:
-        with psycopg.connect(
-            host=proxies[0]["domain"],
-            port=proxies[0]["proxyPort"],
-            user=variables["PGUSER"],
-            password=variables["PGPASSWORD"],
-            dbname=variables["PGDATABASE"],
-            connect_timeout=15,
-            options="-c default_transaction_read_only=on -c statement_timeout=30000 -c search_path=public",
-        ) as connection:
+        from ops import db as ops_db  # function-local: ops.db imports this module
+
+        # Same read-only options as before, plus the sslmode floor (owner t789u).
+        with psycopg.connect(**ops_db.connect_kwargs(proxies[0], variables, 30000)) as connection:
             connection.read_only = True
             connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
             # Fingerprints and all aggregates share a single consistent read-only transaction.

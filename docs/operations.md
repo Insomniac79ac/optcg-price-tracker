@@ -133,7 +133,7 @@ fields plus the latest system check, backup, and error, and a
 `release_readiness` summary (`system_check_status`, `critical_logs_last_24h`,
 `latest_backup_available`). The `/admin/release-status` page in the web UI (linked from the admin
 nav, `/admin/system-check`, and `/admin/actions`) shows the same thing - use it right after a
-deploy as step D ("Post-deploy validation") of [docs/release_checklist.md](../docs/release_checklist.md).
+deploy as step D ("Post-deploy validation") of [docs/release_checklist.md](release_checklist.md).
 The web app's own version (plus, best-effort, the backend's) is at `GET /api/version` on the
 `web` container - unauthenticated, no admin token needed.
 

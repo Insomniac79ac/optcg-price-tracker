@@ -402,8 +402,11 @@ def proxy_url(resolve=None):
         common.register_secret(quote(password, safe=""))
     finally:
         variables.clear()
-    url = "postgresql://" + tail
+    # The sslmode floor (owner t789u): the URL carries sslmode=require.
+    url = ops_db.url_with_sslmode("postgresql://" + tail)
     common.register_secret(url)
+    common.register_secret("postgresql://" + tail)
+    common.register_secret("postgresql+psycopg://" + url.split("://", 1)[1])
     common.register_secret("postgresql+psycopg://" + tail)
     return url
 
