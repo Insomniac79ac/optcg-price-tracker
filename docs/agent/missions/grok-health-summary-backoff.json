@@ -55,7 +55,7 @@
         "None new: the same read-only staging-state run"
       ],
       "dependencies": [
-        "staging at 69ae083b or later",
+        "staging at a7e8e123 or later",
         "no other DATA delivery running or armed (one at a time)"
       ],
       "deployment_impact": "None live: an ops runbook script change. changed_runtime_inputs for snkrdunk and yuyutei to be confirmed empty before the PR opens.",
@@ -64,7 +64,7 @@
       "estimated_runtime_minutes": 30
     },
     "recovery": {
-      "artifact": "69ae083b9f63e918d195b01adb3847641b122828",
+      "artifact": "a7e8e1239986a632e8b6e890f78093f4ac1aae9c",
       "procedure": "Native revert PR with its own mission file.",
       "trigger": "A staging-state run fails, or its summary drops or changes an existing key.",
       "backup": "Not applicable: no schema change and no row written.",
