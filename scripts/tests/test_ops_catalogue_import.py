@@ -310,8 +310,11 @@ class Target(unittest.TestCase):
     def test_proxy_url_is_quoted_and_every_form_is_registered_as_a_secret(self):
         url = ci.proxy_url(lambda: ({"domain": "h.proxy.rlwy.net", "proxyPort": 1234},
                                     {"PGUSER": "postgres", "PGPASSWORD": "p@ss/wd", "PGDATABASE": "railway"}))
-        self.assertEqual(url, "postgresql://postgres:p%40ss%2Fwd@h.proxy.rlwy.net:1234/railway")
-        for form in (url, "postgresql+psycopg://postgres:p%40ss%2Fwd@h.proxy.rlwy.net:1234/railway",
+        # The sslmode floor (owner t789u) rides in the URL; the forms without it stay masked too.
+        self.assertEqual(url, "postgresql://postgres:p%40ss%2Fwd@h.proxy.rlwy.net:1234/railway?sslmode=require")
+        for form in (url, "postgresql+psycopg://postgres:p%40ss%2Fwd@h.proxy.rlwy.net:1234/railway?sslmode=require",
+                     "postgresql://postgres:p%40ss%2Fwd@h.proxy.rlwy.net:1234/railway",
+                     "postgresql+psycopg://postgres:p%40ss%2Fwd@h.proxy.rlwy.net:1234/railway",
                      "p@ss/wd", "p%40ss%2Fwd"):
             self.assertIn(form, common.secret_values())
 

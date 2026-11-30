@@ -53,12 +53,17 @@ def connection():
     assert len(proxy) == 1 and proxy[0]["applicationPort"] == 5432
     v = state.command_json(["railway", "variable", "list", "-p", state.PROJECT, "-e", state.ENVIRONMENT,
                             "-s", state.POSTGRES, "--json"])
+    from ops import db as ops_db  # function-local, as in generate_staging_state
     try:
-        return psycopg.connect(host=proxy[0]["domain"], port=proxy[0]["proxyPort"], user=v["PGUSER"],
-                               password=v["PGPASSWORD"], dbname=v["PGDATABASE"], connect_timeout=15,
-                               options="-c default_transaction_read_only=on -c statement_timeout=30000")
+        # Same read-only options as before, plus the sslmode floor (owner t789u).
+        kwargs = ops_db.connect_kwargs(
+            proxy[0], v, session_options="-c default_transaction_read_only=on -c statement_timeout=30000")
     finally:
         v.clear()
+    try:
+        return psycopg.connect(**kwargs)
+    finally:
+        kwargs.clear()
 
 
 def set_writer(enabled, out):
