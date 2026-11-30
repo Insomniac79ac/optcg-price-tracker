@@ -151,11 +151,21 @@ def sale_audit():
     proxies = state.railway(f'query {{ tcpProxies(environmentId:"{state.ENVIRONMENT}", serviceId:"{state.POSTGRES}") {{ domain proxyPort applicationPort }} }}')["tcpProxies"]
     require(len(proxies) == 1 and proxies[0]["applicationPort"] == 5432, "Ambiguous staging DB proxy")
     variables = state.service_variables(state.POSTGRES)
+    from ops import db as ops_db  # function-local, as in generate_staging_state
     try:
-        with psycopg.connect(host=proxies[0]["domain"], port=proxies[0]["proxyPort"],
-                            user=variables["PGUSER"], password=variables["PGPASSWORD"],
-                            dbname=variables["PGDATABASE"], connect_timeout=15,
-                            options="-c default_transaction_read_only=on -c statement_timeout=30000") as connection:
+        # Same read-only options as before, plus the sslmode floor (owner t789u).
+        kwargs = ops_db.connect_kwargs(
+            proxies[0], variables,
+            session_options="-c default_transaction_read_only=on -c statement_timeout=30000")
+        try:
+            connection = psycopg.connect(**kwargs)
+        except Exception as error:
+            # Class only (tls, auth, network, ...): driver messages can carry host and user.
+            raise state.VerificationError(
+                f"Staging database connection failed ({state.db_failure_class(error)})") from None
+        finally:
+            kwargs.clear()
+        with connection:
             connection.read_only = True
             connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
             checks = state.guard.evaluate(state.guard.collect_facts(connection),

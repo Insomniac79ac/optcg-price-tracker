@@ -263,13 +263,26 @@ def open_attempts(prefix):
     if len(proxies) != 1 or proxies[0]["applicationPort"] != 5432:
         raise state.VerificationError("Staging database endpoint is ambiguous")
     variables = state.service_variables(state.POSTGRES)
+    from ops import db as ops_db  # function-local, as in generate_staging_state
+
     try:
-        with psycopg.connect(
-            host=proxies[0]["domain"], port=proxies[0]["proxyPort"],
-            user=variables["PGUSER"], password=variables["PGPASSWORD"],
-            dbname=variables["PGDATABASE"], connect_timeout=15,
-            options="-c default_transaction_read_only=on -c statement_timeout=30000",
-        ) as connection:
+        # Same read-only options as before (no search_path), plus the sslmode floor (owner t789u).
+        kwargs = ops_db.connect_kwargs(
+            proxies[0], variables,
+            session_options="-c default_transaction_read_only=on -c statement_timeout=30000")
+    finally:
+        variables.clear()
+    try:
+        connection = psycopg.connect(**kwargs)
+    except Exception as error:
+        # A refused or failed handshake is a connection failure, not "no safe slot". Class only.
+        raise state.VerificationError(
+            f"Open-attempt check could not connect ({state.db_failure_class(error)})"
+        ) from None
+    finally:
+        kwargs.clear()
+    try:
+        with connection:
             return connection.execute(
                 "SELECT count(*) FROM freshness_attempts "
                 "WHERE finished_at IS NULL AND claimed_by LIKE %s",
@@ -277,8 +290,6 @@ def open_attempts(prefix):
             ).fetchone()[0]
     except Exception:
         raise state.VerificationError("Open-attempt check failed; no safe slot") from None
-    finally:
-        variables.clear()
 
 
 def wait_for_slot(name, schedule, *, now=None, attempts=None, clock=None, sleep=None):
