@@ -27,7 +27,7 @@
       "effects": [
         "infrastructure"
       ],
-      "reason": "FROM python:3.12-slim becomes FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b in all three, and RUN python -m pip install --no-cache-dir \"pip==26.2.2\" is added before the first pip install -r. The API, worker and beat rebuild through their Railway GitHub triggers on the merge commit. Collector runtime inputs unchanged (changed_runtime_inputs ab56bc7a..HEAD: snkrdunk [], yuyutei [])."
+      "reason": "FROM python:3.12-slim becomes FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b in all three, and RUN python -m pip install --no-cache-dir \"pip==26.2.2\" is added before the first pip install -r. The API, worker and beat rebuild through their Railway GitHub triggers on the merge commit. Collector runtime inputs unchanged (changed_runtime_inputs 6273e4b6..HEAD: snkrdunk [], yuyutei [])."
     }
   ],
   "safeguards": {
@@ -39,7 +39,7 @@
         "No route change. No source request."
       ],
       "dependencies": [
-        "staging at ab56bc7a or later (#305 delivered)"
+        "staging at 6273e4b6 or later (#305 and #321 delivered)"
       ],
       "deployment_impact": "API, worker and beat images rebuild on the merge commit from the pinned base with pip 26.2.2; installed application dependencies resolve from the same requirements files as today. No collector release (collector runtime inputs unchanged). No schema change. verify_staging_delivery checks the API only; worker and beat deployment status is read back separately after merge.",
       "database_writes": 0,
@@ -47,7 +47,7 @@
       "estimated_runtime_minutes": 70
     },
     "recovery": {
-      "artifact": "ab56bc7a6338e3e28ed12519786e503e695d071f",
+      "artifact": "6273e4b66e333e5b7fa21c4b5a358eff01741d43",
       "procedure": "Native revert PR with its own mission file (back to the floating tag and the base image's pip); Railway redeploys api, worker and beat from the revert merge.",
       "trigger": "An api, worker or beat build or deploy failure after merge, a failing delivery verify, or a crash loop in worker or beat.",
       "backup": "Not applicable: no schema or row change.",
