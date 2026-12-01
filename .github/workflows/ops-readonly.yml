@@ -27,43 +27,19 @@ on:
           - identity-proof-check
           - bandai-label-evidence
           - snkr-refused-photos
+          - connection-check
       ledger_floor:
         description: "verify-lossless: exclusive ledger id floor"
         type: string
         default: ""
       diagnostic:
-        description: "db-diagnostic: file name in scripts/diagnostics (without .sql)"
-        type: choice
+        description: "db-diagnostic: file name in scripts/diagnostics (without .sql); diagnostic.load() refuses any other name"
+        type: string
         default: work-by-state
-        options:
-          - capture-day-storage
-          - catalogue-products
-          - degraded-signals
-          - freshness-not-met
-          - identity-capture-work
-          - market-value-membership
-          - new-source-coverage
-          - official-image-assets
-          - snkrdunk-artwork-inputs
-          - snkrdunk-coverage-gap
-          - snkrdunk-coverage-gap-discovery
-          - snkrdunk-coverage-gap-releases
-          - snkrdunk-coverage-gap-samples
-          - snkrdunk-discovery-state
-          - snkrdunk-listing-kinds
-          - snkrdunk-new-mappings
-          - snkrdunk-quarantine
-          - source-bytes-by-source
-          - storage-savings
-          - table-sizes
-          - work-by-state
-          - yuyu-coverage-gap
-          - yuyu-coverage-gap-samples
-          - yuyu-f1-approval-receipt
-          - yuyu-f1-parallel-check
-          - yuyu-f1-sizing
-          - yuyu-f3-aliases
-          - yuyu-mapped-urls
+      print_ids:
+        description: "db-diagnostic: optional, up to 50 comma-separated print ids, bound as a SQL parameter"
+        type: string
+        default: ""
       transients:
         description: "storage-rates: named transients to exclude (comma-separated; empty = all named)"
         type: string
@@ -111,6 +87,7 @@ jobs:
       RUNBOOK: ${{ inputs.runbook }}
       LEDGER_FLOOR: ${{ inputs.ledger_floor }}
       DIAGNOSTIC: ${{ inputs.diagnostic }}
+      PRINT_IDS: ${{ inputs.print_ids }}
       TRANSIENTS: ${{ inputs.transients }}
       RECEIPT: ${{ inputs.receipt }}
       COUNT: ${{ inputs.count }}
@@ -149,7 +126,7 @@ jobs:
           args=(--out ops-out --workflow ops-readonly)
           case "$RUNBOOK" in
             verify-lossless) args+=(--ledger-floor "$LEDGER_FLOOR") ;;
-            db-diagnostic) args+=(--diagnostic "$DIAGNOSTIC") ;;
+            db-diagnostic) args+=(--diagnostic "$DIAGNOSTIC" --print-ids "$PRINT_IDS") ;;
             storage-rates) args+=(--transients "$TRANSIENTS") ;;
             fleet-vs-receipt) args+=(--receipt "$RECEIPT") ;;
             capture-batch-preview) if [ -n "$COUNT" ]; then args+=(--count "$COUNT"); fi ;;

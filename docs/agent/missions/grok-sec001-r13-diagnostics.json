@@ -51,6 +51,15 @@
         "documentation"
       ],
       "reason": "Adding a diagnostic no longer needs a workflow line; lint and print_ids documented. connection-check runbook row."
+    },
+    {
+      "files": [
+        ".github/workflows/ops-readonly.yml"
+      ],
+      "effects": [
+        "infrastructure"
+      ],
+      "reason": "db-diagnostic takes the diagnostic as a typed name (scripts/ops/diagnostic.py load() refuses any name that is not a shipped file) instead of a fixed choice list; optional print_ids input passed as --print-ids; connection-check added to the runbook choices to match RUNBOOKS. No secret, gate, permission or timeout change."
     }
   ],
   "safeguards": {
