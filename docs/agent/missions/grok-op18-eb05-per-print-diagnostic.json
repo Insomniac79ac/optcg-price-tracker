@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "mission": "Read-only diagnostic yuyu-op18-eb05-per-print (#322): for every active verified OP-18 and EB-05 print, the current Yuyu-Tei proposal state (exact pending recommending, ambiguous, other), the current proposal groups naming those prints, and per release a ceiling on exact pending proposals the batch rules could take (a_upper_bound, first so it stays in the inline summary). Three SELECT/WITH statements, a fixture test with exact counts. No schema change, no row written, no source request, no collector upload, no workflow edit (the diagnostic input is a typed name since #300).",
+  "target": "staging",
+  "classification": "GREEN",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "scripts/diagnostics/yuyu-op18-eb05-per-print.sql"
+      ],
+      "effects": [
+        "state_observation"
+      ],
+      "reason": "New read-only diagnostic file with three SELECT/WITH statements over sources, release_products, canonical_cards, card_prints, source_card_mappings, source_mapping_proposal_groups and source_mapping_proposal_alternatives. Reads no user, account, session or token table."
+    },
+    {
+      "files": [
+        "scripts/tests/test_ops_op18_eb05_per_print.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Lint and section order test, plus a Postgres fixture test (rolled back) with exact expected counts per section."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "ops-readonly db-diagnostic"
+      ],
+      "routes": [
+        "Read-only staging Postgres session (default_transaction_read_only=on)"
+      ],
+      "dependencies": [
+        "staging at 3b8ac260e9d1 (#300: typed diagnostic name)"
+      ],
+      "deployment_impact": "None: a new read-only report. No collector upload and no schema change.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 2
+    },
+    "recovery": {
+      "artifact": "3b8ac260e9d1a5b241597b61475abc8399e520f8",
+      "procedure": "Native revert PR with its own mission file.",
+      "trigger": "A statement errors or the run status is not ok.",
+      "backup": "Not applicable: no schema change and no row written.",
+      "validation": [
+        "scripts/tests/test_ops_op18_eb05_per_print.py",
+        "scripts/tests/test_ops_runbooks.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "scripts/diagnostics/yuyu-op18-eb05-per-print.sql"
+      ],
+      "observation_window": "The first ops-readonly db-diagnostic yuyu-op18-eb05-per-print run after merge."
+    }
+  },
+  "diff_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}
