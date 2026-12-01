@@ -75,5 +75,5 @@
       "observation_window": "The first ops-readonly db-diagnostic yuyu-op18-eb05-per-print run after merge."
     }
   },
-  "diff_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  "diff_sha256": "f3d6e3841c1c559a2f43048adde4e070a086dd9a704d18df7e5ccd722d0c6f5e"
 }
