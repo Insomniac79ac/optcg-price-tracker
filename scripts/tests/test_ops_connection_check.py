@@ -104,3 +104,13 @@ class ConnectionCheck(unittest.TestCase):
         self.assertEqual(result["fingerprint"], {"ok": True})
         self.assertEqual(written, result)
         self.assertEqual(opened["sslmode"], "require")
+
+
+class Registered(unittest.TestCase):
+    def test_registered_as_read_runbook_that_runs_the_check(self):
+        from ops import run
+        kind, collector, handler = run.RUNBOOKS["connection-check"]
+        self.assertEqual((kind, collector), ("read", False))
+        with mock.patch.object(connection_check, "run", return_value={"tls": {}}) as check:
+            self.assertEqual(handler(mock.Mock(), "out-dir"), {"tls": {}})
+        check.assert_called_once_with("out-dir")

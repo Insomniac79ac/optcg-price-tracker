@@ -106,6 +106,11 @@ def _identity_proof_check(args, out):
     return identity_proof_check.run(out)
 
 
+def _connection_check(args, out):
+    from ops import connection_check
+    return connection_check.run(out)
+
+
 def _web_smoke(args, out):
     receipt = Path(out) / "web-smoke.json"
     status = subprocess.run([sys.executable, str(common.ROOT / "scripts/staging_web_smoke.py"), "--output", str(receipt)],
@@ -229,6 +234,9 @@ RUNBOOKS = {
     # The stored photo behind each quarantined SNKRDUNK artwork refusal (owner 2026-11-04, plan B):
     # the input owner photo confirmations are bound to. Stored pages only; no source request.
     "snkr-refused-photos": ("read", False, _snkr_refused_photos),
+    # Whether the staging database session is encrypted (protocol and cipher) and, separately,
+    # whether the read-only fingerprint passes (owner t792u item 4). No host, user or password.
+    "connection-check": ("read", False, _connection_check),
     "enqueue-remaining-50": ("write", True, _enqueue),
     "approve-f1-batch": ("write", True, _approve_f1),
     "enqueue-capture-batch": ("write", True, _capture),
