@@ -17,11 +17,70 @@ def options(statement_timeout_ms=60000):
     return f"{READ_ONLY_OPTION} -c statement_timeout={int(statement_timeout_ms)} -c search_path=public"
 
 
-def connect_kwargs(proxy, variables, statement_timeout_ms=60000):
-    """psycopg.connect keyword arguments; read-only is not optional."""
-    return dict(host=proxy["domain"], port=proxy["proxyPort"], user=variables["PGUSER"],
-                password=variables["PGPASSWORD"], dbname=variables["PGDATABASE"], connect_timeout=15,
-                options=options(statement_timeout_ms))
+# Every automated connection through the staging public address is encrypted (owner t789u,
+# 27 Nov 2026): a missing sslmode becomes require; disable, allow, prefer, empty or unknown is
+# refused, never upgraded. verify-ca and verify-full are accepted only with sslrootcert (a later
+# step turns them on). An explicit keyword or URL sslmode overrides PGSSLMODE in libpq, so the
+# environment cannot weaken it.
+SSLMODE_FLOOR = "require"
+VERIFYING_SSLMODES = ("verify-ca", "verify-full")
+ACCEPTED_SSLMODES = (SSLMODE_FLOOR,) + VERIFYING_SSLMODES
+
+
+def sslmode_settings(sslmode=None, sslrootcert=None):
+    """{"sslmode": ...} (plus "sslrootcert") at or above the floor; anything weaker refuses."""
+    if sslmode is None:
+        mode = SSLMODE_FLOOR
+    elif isinstance(sslmode, str) and sslmode in ACCEPTED_SSLMODES:
+        mode = sslmode
+    else:
+        shown = sslmode if isinstance(sslmode, str) and len(sslmode) <= 16 else type(sslmode).__name__
+        raise common.Refused(f"sslmode {shown!r} is weaker than {SSLMODE_FLOOR}; refused, not upgraded")
+    settings = {"sslmode": mode}
+    if mode in VERIFYING_SSLMODES:
+        if not sslrootcert:
+            raise common.Refused(f"sslmode {mode} needs sslrootcert")
+        settings["sslrootcert"] = str(sslrootcert)
+    elif sslrootcert:
+        settings["sslrootcert"] = str(sslrootcert)
+    return settings
+
+
+def connect_kwargs(proxy, variables, statement_timeout_ms=60000, *, session_options=None,
+                   sslmode=None, sslrootcert=None):
+    """psycopg.connect keyword arguments with the sslmode floor.
+
+    session_options defaults to the read-only options; a caller that must write (apply-migration,
+    yuyu enqueue) or adds lock_timeout passes its own. Encryption is not optional for anyone."""
+    built = dict(host=proxy["domain"], port=proxy["proxyPort"], user=variables["PGUSER"],
+                 password=variables["PGPASSWORD"], dbname=variables["PGDATABASE"], connect_timeout=15,
+                 options=options(statement_timeout_ms) if session_options is None else session_options)
+    built.update(sslmode_settings(sslmode, sslrootcert))
+    return built
+
+
+def url_with_sslmode(url):
+    """The same floor for a postgresql:// URL client: a missing sslmode query becomes require; a
+    weaker one refuses. Never reads DATABASE_URL or DATABASE_PUBLIC_URL; the caller owns the URL
+    (a credential) and registers it as a secret."""
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+    parts = urlsplit(url)
+    if parts.scheme not in ("postgresql", "postgresql+psycopg", "postgres"):
+        raise common.Refused("not a postgresql URL")
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    modes = [value for key, value in query if key == "sslmode"]
+    if len(modes) > 1:
+        raise common.Refused("more than one sslmode in the URL")
+    roots = [value for key, value in query if key == "sslrootcert"]
+    settings = sslmode_settings(modes[0] if modes else None, roots[0] if roots else None)
+    kept = [(key, value) for key, value in query if key not in ("sslmode", "sslrootcert")]
+    return urlunsplit(parts._replace(query=urlencode(kept + sorted(settings.items()))))
+
+
+def url_query():
+    """sqlalchemy URL.create(query=...) for a URL client built from parts: the floor."""
+    return sslmode_settings()
 
 
 def adopt_staging_app_environment():

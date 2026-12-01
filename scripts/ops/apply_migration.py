@@ -28,7 +28,7 @@ from pathlib import Path
 from ops import common
 
 # revision -> the only parent it may be applied on. Adding a pair is a reviewed code change.
-ALLOWED = {"001d92ba8eb9": "7a52e9b48e8a", "cb7419af37e9": "001d92ba8eb9"}
+ALLOWED = {"001d92ba8eb9": "7a52e9b48e8a", "cb7419af37e9": "001d92ba8eb9", "7d2f9b4e1a63": "cb7419af37e9", "e216c1c45131": "7d2f9b4e1a63"}
 MAX_BACKUP_HOURS = 24
 LOCK_TIMEOUT_MS = 5000
 STATEMENT_TIMEOUT_MS = 120000
@@ -213,8 +213,10 @@ def staging_engine(*, writable):
     def connect():
         try:
             return psycopg.connect(**kwargs)
-        except Exception:
-            raise common.Refused("staging database connection failed") from None
+        except Exception as error:
+            # Class only (tls, auth, network, ...): driver messages can carry host and user.
+            from generate_staging_state import db_failure_class
+            raise common.Refused(f"staging database connection failed ({db_failure_class(error)})") from None
 
     return sqlalchemy.create_engine("postgresql+psycopg://", creator=connect,
                                     poolclass=sqlalchemy.pool.NullPool), guard

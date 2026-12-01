@@ -127,6 +127,34 @@ class Scope(unittest.TestCase):
         self.assertFalse(scope.get("uncoded_series"))
         self.assertFalse(scope.get("report_only"))
 
+    def test_committed_op18_scope_excludes_nothing_after_option_d(self):
+        # Owner t642u (2026-11-24, option A) left OP18-064_p1 and OP18-084_p2 out until option D;
+        # owner t648u: after D merges, a PR removes the exclusions so the next op-18 run plans them
+        # as canonical rarity transitions (expected create 2, transitions 2, conflict 0).
+        scope = ci.resolve_scope("op-18", ci.load_scopes())
+        self.assertEqual(sorted(ci.excluded_ids(scope)), [])
+        self.assertFalse(scope.get("exclude_entry_ids"))
+
+    def test_malformed_exclude_entry_ids_refuse(self):
+        for bad in ([{"entry_id": "a"}], [{"entry_id": "a", "reason": ""}], ["a"],
+                    [{"entry_id": "a", "reason": "r"}, {"entry_id": "a", "reason": "s"}],
+                    [{"entry_id": " a", "reason": "r"}], {"entry_id": "a", "reason": "r"}):
+            with self.assertRaises(common.Refused):
+                ci.resolve_scope("x", {"x": {"series": ["550205"], "exclude_entry_ids": bad}})
+
+    def test_excluded_entries_get_no_image_and_are_reported_by_id(self):
+        rows = [{"entry_id": "a", "card_code": "A", "rarity": "UC", "source_series_id": "550205", "product_names": []},
+                {"entry_id": "a_p1", "card_code": "A", "rarity": "TR", "source_series_id": "550205", "product_names": []}]
+        scope = ci.resolve_scope("x", {"x": {"series": ["550205"],
+                                             "exclude_entry_ids": [{"entry_id": "a_p1", "reason": "conflict"}]}})
+        self.assertEqual(ci.scoped_entry_ids(rows, scope), {"a"})
+        self.assertEqual(ci.excluded_report(rows, scope),
+                         [{"entry_id": "a_p1", "card_code": "A", "rarity": "TR", "reason": "conflict"}])
+        stale = ci.resolve_scope("x", {"x": {"series": ["550205"],
+                                             "exclude_entry_ids": [{"entry_id": "gone", "reason": "r"}]}})
+        with self.assertRaises(common.Refused):
+            ci.excluded_report(rows, stale)
+
     def test_unknown_missing_and_malformed_scopes_refuse(self):
         for name in ("", "nope", "bad"):
             with self.assertRaises(common.Refused):
@@ -261,6 +289,15 @@ class PlanDigest(unittest.TestCase):
         records = {"EB05-001": {"fields": [{"name": "cost", "value": "3"}]}}
         self.assertNotEqual(sha, ci.plan_sha(scope, ci.plan_rows(fake_plan(["EB05-001", "EB05-002"]), records)))
 
+    def test_exclusions_are_in_the_sha_only_for_scopes_that_exclude(self):
+        rows = ci.plan_rows(fake_plan(["EB05-001"]))
+        plain = ci.resolve_scope("eb-05", SCOPES)
+        self.assertEqual(ci.plan_sha(plain, rows), ci.plan_sha(dict(plain, exclude_entry_ids=[]), rows))
+        one = dict(plain, exclude_entry_ids=[{"entry_id": "EB05-002", "reason": "r"}])
+        two = dict(plain, exclude_entry_ids=[{"entry_id": "EB05-003", "reason": "r"}])
+        self.assertNotEqual(ci.plan_sha(plain, rows), ci.plan_sha(one, rows))
+        self.assertNotEqual(ci.plan_sha(one, rows), ci.plan_sha(two, rows))
+
     def test_apply_needs_the_matching_sha(self):
         with self.assertRaises(common.Refused):
             ci.check_apply("", "a" * 64)
@@ -273,8 +310,11 @@ class Target(unittest.TestCase):
     def test_proxy_url_is_quoted_and_every_form_is_registered_as_a_secret(self):
         url = ci.proxy_url(lambda: ({"domain": "h.proxy.rlwy.net", "proxyPort": 1234},
                                     {"PGUSER": "postgres", "PGPASSWORD": "p@ss/wd", "PGDATABASE": "railway"}))
-        self.assertEqual(url, "postgresql://postgres:p%40ss%2Fwd@h.proxy.rlwy.net:1234/railway")
-        for form in (url, "postgresql+psycopg://postgres:p%40ss%2Fwd@h.proxy.rlwy.net:1234/railway",
+        # The sslmode floor (owner t789u) rides in the URL; the forms without it stay masked too.
+        self.assertEqual(url, "postgresql://postgres:p%40ss%2Fwd@h.proxy.rlwy.net:1234/railway?sslmode=require")
+        for form in (url, "postgresql+psycopg://postgres:p%40ss%2Fwd@h.proxy.rlwy.net:1234/railway?sslmode=require",
+                     "postgresql://postgres:p%40ss%2Fwd@h.proxy.rlwy.net:1234/railway",
+                     "postgresql+psycopg://postgres:p%40ss%2Fwd@h.proxy.rlwy.net:1234/railway",
                      "p@ss/wd", "p%40ss%2Fwd"):
             self.assertIn(form, common.secret_values())
 
@@ -357,3 +397,160 @@ class RunFlow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FakeImporterModule:
+    """Shaped like app.import_frozen_bandai_to_canonical_staging: main() measures nothing itself and
+    hands the scoped entries to the module-level plan_entries, then calls on_plan."""
+
+    def __init__(self, codes):
+        self.codes = codes
+        self.seen = []
+
+    def plan_entries(self, session, entries, **kwargs):
+        self.seen.append([e.entry_id for e in entries])
+        return fake_plan([e.entry_id for e in entries])
+
+    def main(self, argv, *, open_tunnel, on_plan):
+        entries = [SimpleNamespace(entry_id=c) for c in self.codes]
+        try:
+            plan = self.plan_entries(None, entries, sibling_counts={})   # an instance attribute wins, as a module global
+            on_plan(plan)
+        except Exception as exc:  # noqa: BLE001
+            print(f"FAIL: {exc}", file=sys.stderr)
+            return 1
+        print(json.dumps({"applied": "--apply" in argv, "eligible_plans": len(plan.prints)}))
+        return 0
+
+
+class ExcludedEntries(unittest.TestCase):
+    """Owner t642u (2026-11-24): OP-18 option A leaves the 2 conflicting parallels out, and the dry
+    run prints every excluded entry by id."""
+
+    SCOPES = {"eb-05x": {"series": ["550205"], "uncoded_products": [],
+                         "exclude_entry_ids": [{"entry_id": "EB05-002", "reason": "planner conflict"}]}}
+
+    def setUp(self):
+        sys.modules.setdefault("generate_staging_state", SimpleNamespace(timestamp=lambda: "t"))
+
+    def test_dry_run_plans_without_the_excluded_entry_and_prints_it(self):
+        module = FakeImporterModule(["EB05-001", "EB05-002"])
+        with tempfile.TemporaryDirectory() as tmp:
+            out = ci.run(tmp, scope="eb-05x", fetcher=FakeFetcher(), main=module.main, open_tunnel=OPEN,
+                         scopes=self.SCOPES, importer_module=module)
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(module.seen, [["EB05-001"]])
+        self.assertEqual(out["excluded_entries"],
+                         [{"entry_id": "EB05-002", "card_code": "EB05-002", "rarity": "C", "reason": "planner conflict"}])
+        self.assertEqual(out["excluded_at_planner"], ["EB05-002"])
+        self.assertEqual(out["outcomes"], {"create_card_print": 1})
+        self.assertEqual(out["capture"]["scoped_entries"], 1)
+        self.assertIs(module.plan_entries.__func__, FakeImporterModule.plan_entries)   # restored after the run
+
+    def test_a_plan_that_still_holds_an_excluded_entry_refuses(self):
+        importer = FakeImporter(codes=("EB05-001", "EB05-002"))   # ignores the planner filter
+        module = SimpleNamespace(plan_entries=lambda *a, **k: None)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = ci.run(tmp, scope="eb-05x", fetcher=FakeFetcher(), main=importer, open_tunnel=OPEN,
+                         scopes=self.SCOPES, importer_module=module)
+        self.assertFalse(out["ok"])
+        self.assertIn("EB05-002", out["refused"])
+
+    def test_the_real_importer_hands_entries_to_plan_entries_second(self):
+        import inspect
+        from app import import_frozen_bandai_to_canonical_staging as importer
+        self.assertEqual(list(inspect.signature(importer.plan_entries).parameters)[:2], ["session", "entries"])
+        self.assertIn("plan_entries(", inspect.getsource(importer.main))
+
+
+EXISTING = [{"card_print_id": 7103, "is_active": True, "official_rarity": "UC",
+             "effective_rarity_before": "UC", "effective_rarity_after": "UC"}]
+TRANSITION = {"canonical_card_id": 7977, "card_code": "EB05-001", "old_rarity": "UC", "own_set": "EB05",
+              "own_set_rarities": ["TR", "UC"], "existing_prints": EXISTING}
+DIFFERENCE = {"card_code": "EB05-001", "canonical_card_id": 7977, "canonical_rarity": "UC", "own_set": "EB05",
+              "own_set_rarities": ["TR", "UC"]}
+
+
+def transition_plan(codes=("EB05-001", "EB05-002"), differences=(DIFFERENCE,)):
+    plan = fake_plan(codes)
+    first = plan.prints[0]
+    doc = dict(first.to_dict(), canonical_rarity_transition=dict(TRANSITION))
+    plan.prints[0] = SimpleNamespace(entry_id=first.entry_id, card_code=first.card_code, to_dict=lambda: dict(doc))
+    plan.same_set_rarity_differences = [dict(d) for d in differences]
+    return plan
+
+
+class TransitionImporter(FakeImporter):
+    """Like FakeImporter, but its plan carries one canonical rarity transition and the early
+    warning, and its report carries the applier's per-print C1/C2 list."""
+
+    def __call__(self, argv, *, open_tunnel, on_plan):
+        self.calls.append(argv)
+        on_plan(transition_plan(self.codes))
+        prints = [{"card_print_id": 7103, "is_active": True, "official_rarity": "UC",
+                   "effective_rarity_before": "UC", "effective_rarity_after": "UC"}]
+        print(json.dumps({"applied": False, "canonical_rarity_transitions": [dict(TRANSITION, prints=prints)],
+                          "canonical_rarity_transitions_applied": 0}))
+        return 0
+
+
+class CanonicalRarityTransitionReport(unittest.TestCase):
+    """Owner t648u: the dry run lists each transition and every print's rarity before and after,
+    and prints the early-warning list on every run; both sit inside plan_sha256."""
+
+    def setUp(self):
+        sys.modules.setdefault("generate_staging_state", SimpleNamespace(timestamp=lambda: "t"))
+
+    def test_transitions_are_read_from_the_plan_rows_one_per_card(self):
+        rows = ci.plan_rows(transition_plan())
+        self.assertEqual(ci.rarity_transitions(rows), [dict(TRANSITION, new_rarity=None, entry_id="EB05-001")])
+        self.assertEqual(ci.rarity_transitions(ci.plan_rows(fake_plan(["EB05-001"]))), [])
+
+    def test_the_per_print_before_and_after_list_is_inside_the_sha(self):
+        """CEO 25 Nov 2026: a print on the card that reads differently gives a different SHA."""
+        scope = ci.resolve_scope("eb-05", SCOPES)
+        approved = ci.plan_sha(scope, ci.plan_rows(transition_plan()))
+        moved = transition_plan()
+        first = moved.prints[0]
+        doc = first.to_dict()
+        doc["canonical_rarity_transition"] = dict(
+            TRANSITION, existing_prints=[dict(EXISTING[0], official_rarity="TR", effective_rarity_after="TR",
+                                              effective_rarity_before="TR")])
+        moved.prints[0] = SimpleNamespace(entry_id=first.entry_id, card_code=first.card_code,
+                                          to_dict=lambda: dict(doc))
+        self.assertNotEqual(approved, ci.plan_sha(scope, ci.plan_rows(moved)))
+        self.assertEqual(ci.rarity_transitions(ci.plan_rows(transition_plan()))[0]["existing_prints"], EXISTING)
+
+    def test_a_transition_moves_the_sha(self):
+        scope = ci.resolve_scope("eb-05", SCOPES)
+        plain = ci.plan_sha(scope, ci.plan_rows(fake_plan(["EB05-001", "EB05-002"])))
+        self.assertNotEqual(plain, ci.plan_sha(scope, ci.plan_rows(transition_plan())))
+
+    def test_the_early_warning_is_in_the_sha_only_when_present(self):
+        scope = ci.resolve_scope("eb-05", SCOPES)
+        rows = ci.plan_rows(fake_plan(["EB05-001"]))
+        self.assertEqual(ci.plan_sha(scope, rows), ci.plan_sha(scope, rows, same_set_rarity_differences=[]))
+        self.assertNotEqual(ci.plan_sha(scope, rows), ci.plan_sha(scope, rows, same_set_rarity_differences=[DIFFERENCE]))
+
+    def test_every_dry_run_prints_the_early_warning_even_when_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = ci.run(tmp, scope="eb-05", fetcher=FakeFetcher(), main=FakeImporter(), open_tunnel=OPEN, scopes=SCOPES)
+        self.assertEqual(out["same_set_rarity_differences"], [])
+        self.assertEqual(out["canonical_rarity_transitions"], [])
+        self.assertNotIn("canonical_rarity_transition_prints", out)
+
+    def test_dry_run_lists_the_transition_its_prints_and_the_warning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = ci.run(tmp, scope="eb-05", fetcher=FakeFetcher(), main=TransitionImporter(), open_tunnel=OPEN,
+                         scopes=SCOPES)
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["canonical_rarity_transitions"][0]["canonical_card_id"], 7977)
+        self.assertEqual(out["canonical_rarity_transitions"][0]["new_rarity"], None)
+        prints = out["canonical_rarity_transition_prints"][0]["prints"]
+        self.assertEqual([(p["effective_rarity_before"], p["effective_rarity_after"]) for p in prints], [("UC", "UC")])
+        self.assertEqual(out["same_set_rarity_differences"], [DIFFERENCE])
+        self.assertEqual(out["report"]["canonical_rarity_transitions_applied"], 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            plain = ci.run(tmp, scope="eb-05", fetcher=FakeFetcher(), main=FakeImporter(), open_tunnel=OPEN,
+                           scopes=SCOPES)
+        self.assertNotEqual(out["plan_sha256"], plain["plan_sha256"])

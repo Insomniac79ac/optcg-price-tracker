@@ -44,7 +44,10 @@ file contains a known secret value.
 | `capture-batch-preview` | `count` (up to; empty = 50) | The `enqueue-capture-batch` plan with every candidate judged, read-only: exclusion breakdown, the batch, its SHA-256 and storage fit | `plan.json`, `replan.json`, `approved-list.json`, `storage-fit.json` |
 
 The `ops-summary` annotations carry what a check needs without the artifact: `staging-state`
-adds `quarantined_refresh_work` (count, oldest blocked-since), `official-images-status` adds
+adds `quarantined_refresh_work` (count, oldest blocked-since) and `operational_detail` (per
+source: the status reasons, the backoff and overdue counts, and the last 24 h refresh attempts by
+failed outcome with the latest time, so a DEGRADED from one item in backoff reads as that and not
+as a broken source; reporting only, no status rule changes), `official-images-status` adds
 `recent_runs` (status and start time of each of the last 5 mirror runs), and `db-diagnostic` adds
 `rows` (each statement as `columns` plus `rows`, in file order while they fit 18,000 characters;
 the rest are named in `rows_omitted` and stay in the artifact).
@@ -254,6 +257,24 @@ catalogue-gap request (owner 2026-10-26).
    Coded set scopes: `eb-05` (550205) and `op-18` (550118, Mission 5 #274; series id from
    `official-series-index` run 43379261767, 119 Bandai entries on 2026-11-13; the import leaves
    the release date unset, it is set by its own data migration).
+   `exclude_entry_ids` (entry id and reason) leaves named entries out: they get no image and are
+   filtered at the planner's input, after the importer measured sibling counts over the whole
+   snapshot, so every other entry plans as before. The summary prints each excluded entry by id
+   (card code, Bandai rarity, reason); an excluded id the scope does not capture refuses, a plan
+   that still holds one refuses, and the list is part of `plan_sha256`. `op-18` excluded
+   `OP18-064_p1` and `OP18-084_p2` (owner t642u, 2026-11-24, option A: canonical rarity conflicts
+   from the 13 Nov base-only import, dry run 45124567278) until option D landed; the list was
+   removed after D (owner t648u order), so a scope with no exclusions keeps its earlier SHA.
+   Canonical rarity transitions (owner t648u, docs/agent/DECISIONS.md 2026-11-24): when the card's
+   own set now publishes several rarities and the card's canonical rarity is one of them, the plan
+   carries a transition to NULL instead of a conflict. The summary lists each transition
+   (`canonical_rarity_transitions`: card id, code, old value, own-set rarities and
+   `existing_prints`, every print on the card, active or not, with its rarity before and after,
+   read when the plan is made) and, from the applier's preflight, the same list plus the prints
+   this run creates (`canonical_rarity_transition_prints`); the run refuses if any print has no
+   official rarity, would change rarity, or no longer matches the planned list. Every dry run also prints `same_set_rarity_differences`, each card whose
+   own set publishes several rarities while its canonical rarity is still set (in the snapshot,
+   in scope or not), even when empty. Transitions and that list are part of `plan_sha256`.
 2. Capture: a fresh Bandai JP snapshot in the run directory, every six-digit series page plus the
    images of the scope's entries only; with uncoded products, also Bandai's Asia-EN picker and
    every one of its uncoded series pages (at most six; any failure refuses, so a missing page can

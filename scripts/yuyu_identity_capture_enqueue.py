@@ -220,11 +220,13 @@ def staging_session(*, writable):
     options = "-c statement_timeout=60000 -c lock_timeout=10000"
     if not writable:
         options += " -c default_transaction_read_only=on"
-    creds = dict(
-        host=proxy[0]["domain"], port=proxy[0]["proxyPort"], user=variables["PGUSER"],
-        password=variables["PGPASSWORD"], dbname=variables["PGDATABASE"], connect_timeout=15, options=options,
-    )
-    variables.clear()
+    from ops import db as ops_db  # function-local, as in generate_staging_state
+
+    try:
+        # Its own options (lock_timeout, writable on --apply), plus the sslmode floor (owner t789u).
+        creds = ops_db.connect_kwargs(proxy[0], variables, session_options=options)
+    finally:
+        variables.clear()
     engine = sqlalchemy.create_engine(
         "postgresql+psycopg://", creator=lambda: psycopg.connect(**creds), poolclass=sqlalchemy.pool.NullPool
     )

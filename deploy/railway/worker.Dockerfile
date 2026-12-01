@@ -20,11 +20,16 @@
 # variable without rebuilding the image; defaults to 2 if unset - see
 # docs/railway_staging.md.
 
-FROM python:3.12-slim
+# Base pinned by multi-arch index digest (read 2026-11-23 14:35 MYT from Docker Hub);
+# refreshed by a reviewed PR, never floating.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 WORKDIR /app
 
 COPY services/worker/requirements.txt .
+# Upgrade the base image's bundled pip (and its vendored CA bundle) before
+# any dependency install.
+RUN python -m pip install --no-cache-dir "pip==26.2.2"
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY packages/opcg_source_identity /opt/opcg_source_identity
