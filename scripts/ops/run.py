@@ -71,7 +71,7 @@ def _official(args, out):
 
 def _diagnostic(args, out):
     from ops import diagnostic
-    return diagnostic.run(out, args.diagnostic)
+    return diagnostic.run(out, args.diagnostic, args.print_ids if isinstance(getattr(args, "print_ids", None), str) else "")
 
 
 def _official_series(args, out):
@@ -104,6 +104,11 @@ def _snkr_page_check(args, out):
 def _identity_proof_check(args, out):
     from ops import identity_proof_check
     return identity_proof_check.run(out)
+
+
+def _connection_check(args, out):
+    from ops import connection_check
+    return connection_check.run(out)
 
 
 def _web_smoke(args, out):
@@ -229,6 +234,9 @@ RUNBOOKS = {
     # The stored photo behind each quarantined SNKRDUNK artwork refusal (owner 2026-11-04, plan B):
     # the input owner photo confirmations are bound to. Stored pages only; no source request.
     "snkr-refused-photos": ("read", False, _snkr_refused_photos),
+    # Whether the staging database session is encrypted (protocol and cipher) and, separately,
+    # whether the read-only fingerprint passes (owner t792u item 4). No host, user or password.
+    "connection-check": ("read", False, _connection_check),
     "enqueue-remaining-50": ("write", True, _enqueue),
     "approve-f1-batch": ("write", True, _approve_f1),
     "enqueue-capture-batch": ("write", True, _capture),
@@ -307,6 +315,12 @@ def preflight(args, now=None, read=gh_json):
         apply_migration.check_pair(args.revision, args.parent)
     if isinstance(getattr(args, "work_id", None), int) and args.runbook != "snkr-parser-requeue":
         raise common.Refused("--work-id is only for snkr-parser-requeue")
+    print_ids = getattr(args, "print_ids", "")
+    if isinstance(print_ids, str) and print_ids:
+        if args.runbook != "db-diagnostic":
+            raise common.Refused("--print-ids is only for db-diagnostic")
+        from ops import diagnostic
+        diagnostic.parse_print_ids(print_ids)
     if args.runbook == "catalogue-import":
         from ops import catalogue_import
         catalogue_import.resolve_scope(args.scope, catalogue_import.load_scopes())
@@ -355,6 +369,7 @@ def main(argv=None):
     parser.add_argument("--workflow", choices=["ops-readonly", "ops-write"], default="ops-readonly")
     parser.add_argument("--ledger-floor", help="verify-lossless: exclusive ledger id, or sample")
     parser.add_argument("--diagnostic")
+    parser.add_argument("--print-ids", default="", help="db-diagnostic: up to 50 comma-separated print ids")
     parser.add_argument("--transients")
     parser.add_argument("--receipt")
     parser.add_argument("--apply", action="store_true")
