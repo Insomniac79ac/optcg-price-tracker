@@ -27,11 +27,12 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import create_engine, delete, func, select
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.db import create_log_engine
 from app.models import AppLogEvent
+from app.settings import settings
 from app.services.app_log_queue import cap_entry, log_queue, running_loop
 
 logger = logging.getLogger(__name__)
@@ -87,6 +88,33 @@ def sanitize_traceback(tb: str | None) -> str | None:
     if len(tb) > MAX_TRACEBACK_LENGTH:
         return tb[:MAX_TRACEBACK_LENGTH] + "\n...[truncated]"
     return tb
+
+
+# Application log rows have their own engine: one connection, no overflow, a
+# 1 s pool wait and a short connect timeout, so log writes never take a request
+# connection and never wait long. Same URL as the request engine (app.db).
+# Built on first use by the writer thread.
+LOG_POOL_SIZE = 1
+LOG_MAX_OVERFLOW = 0
+LOG_POOL_TIMEOUT_SECONDS = 1
+LOG_CONNECT_TIMEOUT_SECONDS = 5
+
+
+def log_engine_options(url: str) -> dict:
+    if make_url(url).get_backend_name() != "postgresql":
+        return {"future": True}
+    return {
+        "future": True,
+        "pool_size": LOG_POOL_SIZE,
+        "max_overflow": LOG_MAX_OVERFLOW,
+        "pool_timeout": LOG_POOL_TIMEOUT_SECONDS,
+        "connect_args": {"connect_timeout": LOG_CONNECT_TIMEOUT_SECONDS},
+    }
+
+
+def create_log_engine(url: str | None = None):
+    url = url or settings.DATABASE_URL
+    return create_engine(url, **log_engine_options(url))
 
 
 _log_sessionmaker = None

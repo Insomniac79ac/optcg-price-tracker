@@ -15,7 +15,12 @@ import pytest
 
 import app.services.app_logging as app_logging
 from app.core.rate_limit import MAX_TRACKED_KEYS, RateLimiter
-from app.db import LOG_MAX_OVERFLOW, LOG_POOL_SIZE, LOG_POOL_TIMEOUT_SECONDS, log_engine_options
+from app.services.app_logging import (
+    LOG_MAX_OVERFLOW,
+    LOG_POOL_SIZE,
+    LOG_POOL_TIMEOUT_SECONDS,
+    log_engine_options,
+)
 from app.services import app_log_queue as q
 from app.services.app_log_queue import (
     AUDIT_AGGREGATED_MAX_DEPTH,
@@ -290,9 +295,10 @@ def test_the_log_engine_is_one_connection_with_a_short_wait():
     assert (options["pool_size"], options["max_overflow"]) == (LOG_POOL_SIZE, LOG_MAX_OVERFLOW) == (1, 0)
     assert options["pool_timeout"] == LOG_POOL_TIMEOUT_SECONDS == 1
     assert 0 < options["connect_args"]["connect_timeout"] <= 10
-    source = (APP / "db.py").read_text()
-    # Same URL source as the request engine.
+    source = (APP / "services/app_logging.py").read_text()
+    # Same URL source as the request engine (app.db).
     assert "url = url or settings.DATABASE_URL" in source
+    assert "settings.DATABASE_URL" in (APP / "db.py").read_text()
 
 
 def test_shutdown_flushes_within_the_deadline_and_counts_the_rest(queue):
