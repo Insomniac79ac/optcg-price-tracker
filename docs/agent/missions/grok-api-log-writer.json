@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "mission": "Move application log writes to a bounded background writer (owner order t933u and t973u, content-pipeline ops/decisions.md L870 and L879; plan 860eb78 step 1). record_app_log and log_exception no longer open a database session: they sanitize, cap each row (8 KB serialized, message 500 characters, at most 100 keys per context dict) and queue it. One daemon thread writes queued rows on its own engine (one connection, no overflow, 1 s pool wait, 5 s connect timeout, same DATABASE_URL as the request engine), so no request, sync or async, waits on the database to log. Two bounded lanes: reserved capacity for audit events (256: admin actions, admin sign-in events, summaries; sign-in failure and throttled rows only below depth 192 and once per source per 60 s window, the rest counted) and a general lane (500: operational rows and per-key rate-limit rows). A full lane drops and counts; a failed write is counted and not re-queued. Rate-limited requests are counted per group with a per-window summary row; the rate limiter's in-memory dicts are capped at 10,000 keys. Log queue counters, integers only, on the admin-token gated GET /admin/rate-limit/log-queue. Rows written at import time before the process refuses to start use the log engine directly. Shutdown flushes both lanes within 2 s. API only: no collector runtime input changes (changed_runtime_inputs empty for both fleets), no migration, no new variable or secret. AMBER: draft PR, Claude checks it, the owner marks it Ready.",
+  "classification": "AMBER",
+  "impacts": [
+    {
+      "files": [
+        "services/api/app/services/app_log_queue.py",
+        "services/api/app/services/app_logging.py"
+      ],
+      "effects": [
+        "application",
+        "infrastructure"
+      ],
+      "reason": "New bounded two-lane queue with one writer thread and its own one-connection engine; record_app_log and log_exception only sanitize, cap, count and enqueue. record_startup_log for import-time rows."
+    },
+    {
+      "files": [
+        "services/api/app/core/rate_limit.py"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "Blocked requests counted per group for the per-window summary; the per-key window and 429-log dicts are capped at 10,000 keys with pruning at the cap. Limits and responses unchanged."
+    },
+    {
+      "files": [
+        "services/api/app/api/admin_rate_limit.py",
+        "services/api/app/schemas.py"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "GET /admin/rate-limit/log-queue behind the existing admin token: per lane enqueued, dropped, write_failed, depth, capacity; per event type counts; blocked request counts per group. Integers only."
+    },
+    {
+      "files": [
+        "services/api/app/main.py"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "Import-time startup rows use record_startup_log; app lifespan flushes the log queue on shutdown."
+    },
+    {
+      "files": [
+        "services/api/tests/test_app_log_queue.py",
+        "services/api/tests/conftest.py",
+        "services/api/tests/test_app_logging.py",
+        "services/api/tests/test_accounts_postgres.py",
+        "services/api/tests/test_market_index_completion_postgres.py",
+        "services/api/tests/test_market_value_writer_postgres.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Producers open no session, no async body opens one, event loop latency with a blocked writer, lane isolation, reserved audit slots, per-source aggregation, rate-limit summary, counters, bounded dicts, size caps, failed write, log engine options, shutdown flush, integer-only status route, import-time rows, single sign-in rows unchanged. Test fixtures write queued rows inline and point at the log session factory."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "API process application log writes (app_log_events)"
+      ],
+      "routes": [
+        "New GET /admin/rate-limit/log-queue (admin token). No other route changes."
+      ],
+      "dependencies": [
+        "staging at 3b8ac260 or later. Waits for #325 (collector release) to be delivered and its version-record follow-up merged; one delivery at a time (owner t933u)."
+      ],
+      "deployment_impact": "The API image rebuilds from Git. No collector release (changed_runtime_inputs is empty for both fleets). No migration, no new variable or secret.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 30
+    },
+    "recovery": {
+      "artifact": "3b8ac260e9d1a5b241597b61475abc8399e520f8",
+      "procedure": "Native revert PR with its own mission file; log writes return to the caller's thread. No data change to undo.",
+      "trigger": "Missing app_log_events rows for single events, a rising dropped or write_failed count at normal traffic, or any API latency regression after the release.",
+      "backup": "Not applicable: no schema change and no row rewritten.",
+      "validation": [
+        "services/api/tests/test_app_log_queue.py",
+        "services/api/tests/test_app_logging.py",
+        "services/api/tests/test_admin_login.py",
+        "services/api/tests/test_rate_limit.py",
+        "services/api/tests/test_admin_logs.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "services/api/app/services/app_log_queue.py",
+        "services/api/app/services/app_logging.py",
+        "services/api/app/core/rate_limit.py"
+      ],
+      "observation_window": "Delivery verify on the merge commit, then sequential /health and /version reads only, and one read of the log queue counters by the owner or Claude with the admin token."
+    }
+  },
+  "diff_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}
