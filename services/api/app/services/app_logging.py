@@ -6,10 +6,11 @@ itself instead of SSHing into the server for every small problem.
 
 record_app_log/log_exception never raise - a logging failure (DB down,
 session error, ...) must never take down the caller's actual work. They
-also never touch the caller's own db session/transaction, so a log row
-survives even if the caller's transaction is later rolled back (e.g. a
-failed CSV import or backup restore) - each call opens and commits its own
-short-lived session.
+never open a database session: they sanitize, cap and hand the row to the
+bounded background writer (app.services.app_log_queue), which writes it on
+its own small engine in its own session, so a log row survives even if the
+caller's transaction is later rolled back (e.g. a failed CSV import or
+backup restore), and no caller, sync or async, waits on the database to log.
 
 Secrets never make it into a stored row: context_json is recursively
 sanitized (keys containing token/secret/password/key/authorization/cookie
@@ -27,10 +28,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import delete, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.db import SessionLocal
+from app.db import create_log_engine
 from app.models import AppLogEvent
+from app.services.app_log_queue import cap_entry, log_queue, running_loop
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +46,7 @@ REDACTED_VALUE = "[REDACTED]"
 
 MAX_CONTEXT_STRING_LENGTH = 2000
 MAX_CONTEXT_LIST_ITEMS = 50
+MAX_CONTEXT_DICT_KEYS = 100
 MAX_CONTEXT_DEPTH = 6
 MAX_TRACEBACK_LENGTH = 8000
 
@@ -60,10 +63,13 @@ def sanitize_context(value: Any, *, _depth: int = 0) -> Any:
     if _depth > MAX_CONTEXT_DEPTH:
         return "[truncated: too deeply nested]"
     if isinstance(value, dict):
-        return {
-            str(k): (REDACTED_VALUE if _is_secret_key(str(k)) else sanitize_context(v, _depth=_depth + 1))
-            for k, v in value.items()
-        }
+        out = {}
+        for index, (k, v) in enumerate(value.items()):
+            if index >= MAX_CONTEXT_DICT_KEYS:
+                out["[truncated]"] = f"{len(value) - MAX_CONTEXT_DICT_KEYS} more keys"
+                break
+            out[str(k)] = REDACTED_VALUE if _is_secret_key(str(k)) else sanitize_context(v, _depth=_depth + 1)
+        return out
     if isinstance(value, list):
         truncated = len(value) > MAX_CONTEXT_LIST_ITEMS
         items = [sanitize_context(v, _depth=_depth + 1) for v in value[:MAX_CONTEXT_LIST_ITEMS]]
@@ -83,6 +89,57 @@ def sanitize_traceback(tb: str | None) -> str | None:
     return tb
 
 
+_log_sessionmaker = None
+
+
+def LogSessionLocal():
+    """A session on the log engine (never the request pool). Built on first use."""
+    global _log_sessionmaker
+    if _log_sessionmaker is None:
+        _log_sessionmaker = sessionmaker(bind=create_log_engine(), autoflush=False, autocommit=False, future=True)
+    return _log_sessionmaker()
+
+
+def write_row(entry: dict[str, Any]) -> None:
+    """Writes one queued row in its own session on the log engine. Called by the
+    writer thread (and by record_startup_log before the event loop runs); raises
+    on failure so the writer can count it."""
+    db = LogSessionLocal()
+    try:
+        db.add(AppLogEvent(**entry))
+        db.commit()
+    finally:
+        db.close()
+
+
+def _entry(
+    level: str,
+    service: str,
+    event_type: str,
+    message: str,
+    *,
+    context: dict[str, Any] | None,
+    traceback: str | None,
+    related_run_id: int | None,
+    related_entity_type: str | None,
+    related_entity_id: int | None,
+) -> dict[str, Any]:
+    if level not in LOG_LEVELS:
+        logger.warning("record_app_log: unknown level %r, defaulting to 'info'.", level)
+        level = "info"
+    return cap_entry({
+        "level": level,
+        "service": service,
+        "event_type": event_type,
+        "message": message,
+        "context_json": sanitize_context(context) if context is not None else None,
+        "traceback": sanitize_traceback(traceback),
+        "related_run_id": related_run_id,
+        "related_entity_type": related_entity_type,
+        "related_entity_id": related_entity_id,
+    })
+
+
 def record_app_log(
     level: str,
     service: str,
@@ -95,46 +152,40 @@ def record_app_log(
     related_entity_type: str | None = None,
     related_entity_id: int | None = None,
 ) -> None:
-    """Writes one app_log_events row. Best-effort: if the write fails for any
-    reason, falls back to the normal Python logger and returns rather than
-    raising - callers should never need to wrap this in their own try/except."""
-    if level not in LOG_LEVELS:
-        logger.warning("record_app_log: unknown level %r, defaulting to 'info'.", level)
-        level = "info"
-
-    sanitized_context = sanitize_context(context) if context is not None else None
-    sanitized_traceback = sanitize_traceback(traceback)
-
-    db = None
+    """Queues one app_log_events row for the background writer. Never opens a
+    session, never waits on IO and never raises: a full lane drops the row and
+    counts it (app.services.app_log_queue)."""
     try:
-        db = SessionLocal()
-        db.add(
-            AppLogEvent(
-                level=level,
-                service=service,
-                event_type=event_type,
-                message=message,
-                context_json=sanitized_context,
-                traceback=sanitized_traceback,
-                related_run_id=related_run_id,
-                related_entity_type=related_entity_type,
-                related_entity_id=related_entity_id,
-            )
-        )
-        db.commit()
-    except Exception:
+        log_queue.submit(_entry(
+            level, service, event_type, message, context=context, traceback=traceback,
+            related_run_id=related_run_id, related_entity_type=related_entity_type,
+            related_entity_id=related_entity_id,
+        ))
+    except Exception:  # noqa: BLE001 - logging must never take down the caller
         logger.warning(
-            "record_app_log: failed to write app_log_events row "
-            "(level=%s service=%s event_type=%s message=%s) - logging via Python logger only.",
+            "record_app_log: could not queue an app_log_events row "
+            "(level=%s service=%s event_type=%s) - logging via Python logger only.",
             level,
             service,
             event_type,
-            message,
             exc_info=True,
         )
-    finally:
-        if db is not None:
-            db.close()
+
+
+def record_startup_log(level: str, service: str, event_type: str, message: str, *,
+                       context: dict[str, Any] | None = None) -> None:
+    """For rows written at import time, just before the process refuses to start
+    (app.main). With no running event loop the row is written directly, on the
+    log engine only; with a running loop it is queued like any other row."""
+    if running_loop():
+        record_app_log(level, service, event_type, message, context=context)
+        return
+    try:
+        write_row(_entry(level, service, event_type, message, context=context, traceback=None,
+                         related_run_id=None, related_entity_type=None, related_entity_id=None))
+    except Exception:  # noqa: BLE001
+        logger.warning("record_startup_log: failed to write app_log_events row (event_type=%s).",
+                       event_type, exc_info=True)
 
 
 def log_exception(

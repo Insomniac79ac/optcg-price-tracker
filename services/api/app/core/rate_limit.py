@@ -38,6 +38,7 @@ from starlette.responses import JSONResponse, Response
 
 from app.core.client_ip import PLATFORM_HEADER, UNVERIFIED, UNVERIFIED_KEY, ClientAddress, resolve_client
 from app.core.collector_token import verify_collector_token
+from app.services.app_log_queue import log_queue
 from app.services.app_logging import record_app_log
 from app.settings import settings
 
@@ -152,6 +153,22 @@ ALL_GROUPS: tuple[str, ...] = ("public_read", "collection_write", "admin", "impo
 # --- in-memory fixed-window counters -------------------------------------
 
 
+# Upper bound on the keys each in-memory dict below holds, so many distinct
+# keys cannot grow memory without limit.
+MAX_TRACKED_KEYS = 10_000
+PRUNE_FRACTION = 0.1
+
+
+def _evict_oldest(mapping: dict) -> None:
+    """Drop the oldest inserted keys until PRUNE_FRACTION of the cap is free."""
+    target = int(MAX_TRACKED_KEYS * (1 - PRUNE_FRACTION))
+    excess = len(mapping) - target
+    if excess <= 0:
+        return
+    for key in [k for _, k in zip(range(excess), mapping)]:
+        del mapping[key]
+
+
 @dataclass
 class _WindowState:
     window_index: int
@@ -181,6 +198,8 @@ class RateLimiter:
         bucket = self._state[group]
         state = bucket.get(client_ip)
         if state is None or state.window_index != window_index:
+            if state is None and len(bucket) >= MAX_TRACKED_KEYS:
+                self._prune_bucket(bucket, window_index)
             state = _WindowState(window_index=window_index, count=0)
             bucket[client_ip] = state
 
@@ -197,11 +216,25 @@ class RateLimiter:
             window_index=window_index,
         )
 
+    @staticmethod
+    def _prune_bucket(bucket: dict[str, "_WindowState"], window_index: int) -> None:
+        """At the key cap: drop entries from other windows; if that frees less than
+        PRUNE_FRACTION of the cap, also drop the oldest inserted entries down to
+        that headroom, so a full scan happens at most once per that many new keys."""
+        for key in [k for k, s in bucket.items() if s.window_index != window_index]:
+            del bucket[key]
+        _evict_oldest(bucket)
+
     def should_log_429(self, group: str, client_ip: str, window_index: int) -> bool:
         key = (group, client_ip)
         if self._last_logged_window.get(key) == window_index:
             return False
-        self._last_logged_window[key] = window_index
+        logged = self._last_logged_window
+        if key not in logged and len(logged) >= MAX_TRACKED_KEYS:
+            for stale in [k for k, w in logged.items() if w != window_index]:
+                del logged[stale]
+            _evict_oldest(logged)
+        logged[key] = window_index
         return True
 
     def active_keys(self, group: str) -> int:
@@ -379,6 +412,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         result = _limiter.check(group, key)
 
         if not result.allowed:
+            log_queue.note_rate_limited(group, _log_key(key))
             if _limiter.should_log_429(group, key, result.window_index):
                 record_app_log(
                     "warning",

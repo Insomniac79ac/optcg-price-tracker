@@ -76,7 +76,7 @@ def db_session(pg_engine, monkeypatch):
         )
     factory = sessionmaker(bind=pg_engine, autoflush=False)
     monkeypatch.setattr(job_locks, "SessionLocal", factory)
-    monkeypatch.setattr(app_logging, "SessionLocal", factory)
+    monkeypatch.setattr(app_logging, "LogSessionLocal", factory)
     with factory() as session:
         yield session
         session.rollback()

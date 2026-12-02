@@ -3495,6 +3495,27 @@ class RateLimitStatusOut(BaseModel):
     mismatch_requests: int
 
 
+class LogQueueLaneOut(BaseModel):
+    enqueued: int
+    dropped: int
+    write_failed: int
+    depth: int
+    capacity: int
+
+
+class LogQueueBlockedOut(BaseModel):
+    blocked_requests: int
+    distinct_keys: int
+    distinct_keys_at_cap: int
+
+
+class LogQueueStatusOut(BaseModel):
+    # Since this API process started (per process). Integers only.
+    lanes: dict[str, LogQueueLaneOut]
+    event_types: dict[str, int]
+    rate_limit_blocked: dict[str, LogQueueBlockedOut]
+
+
 # --- version / release status -------------------------------------------
 
 

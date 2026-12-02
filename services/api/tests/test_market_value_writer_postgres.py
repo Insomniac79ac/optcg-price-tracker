@@ -89,7 +89,7 @@ def pg_session(pg_engine, monkeypatch):
         )
     factory = sessionmaker(bind=pg_engine, autoflush=False, autocommit=False)
     monkeypatch.setattr(job_locks, "SessionLocal", factory)
-    monkeypatch.setattr(app_logging, "SessionLocal", factory)
+    monkeypatch.setattr(app_logging, "LogSessionLocal", factory)
     monkeypatch.setattr(
         writer,
         "load_market_value_replay_input",

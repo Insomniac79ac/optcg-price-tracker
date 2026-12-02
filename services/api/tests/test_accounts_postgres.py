@@ -84,7 +84,7 @@ def db(pg, monkeypatch):
         )
     factory = sessionmaker(bind=engine, autoflush=False)
     monkeypatch.setattr(job_locks, "SessionLocal", factory)
-    monkeypatch.setattr(app_logging, "SessionLocal", factory)
+    monkeypatch.setattr(app_logging, "LogSessionLocal", factory)
     valuation.clear_receipt_cache()
     with factory() as session:
         session.add(User(google_sub="test-google-sub", email="test@example.com", name="T"))

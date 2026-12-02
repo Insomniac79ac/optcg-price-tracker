@@ -95,7 +95,7 @@ def test_record_app_log_db_failure_does_not_raise(db_session, monkeypatch):
         def __call__(self):
             raise RuntimeError("simulated DB outage")
 
-    monkeypatch.setattr(app_logging_module, "SessionLocal", BrokenSessionLocal())
+    monkeypatch.setattr(app_logging_module, "LogSessionLocal", BrokenSessionLocal())
 
     # Must not raise, even though the underlying session factory is broken.
     record_app_log("error", "api", "startup", "should not crash caller")

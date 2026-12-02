@@ -1,6 +1,8 @@
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -53,7 +55,8 @@ from app.core.request_timing import RequestTimingMiddleware
 from app.core.response_size import ResponseSizeMiddleware
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.error_tracking import init_error_tracking
-from app.services.app_logging import record_app_log
+from app.services.app_log_queue import log_queue
+from app.services.app_logging import record_startup_log
 from app.services.job_locks import LockHeldError
 from app.web_cors import cors_options
 
@@ -66,7 +69,7 @@ logger = logging.getLogger(__name__)
 # of relying on re-triggering this import-time check.
 _startup_check = validate_config()
 if not _startup_check.ok:
-    record_app_log(
+    record_startup_log(
         "critical",
         "api",
         "startup",
@@ -86,7 +89,7 @@ _env_report = validate_environment()
 for _warning in _env_report.warnings:
     logger.warning("env validation warning: %s", _warning)
 if _env_report.warnings:
-    record_app_log(
+    record_startup_log(
         "warning",
         "api",
         "env_validation",
@@ -94,7 +97,7 @@ if _env_report.warnings:
         context={"app_env": _env_report.app_env, "warnings": _env_report.warnings},
     )
 if not _env_report.ok:
-    record_app_log(
+    record_startup_log(
         "critical",
         "api",
         "env_validation",
@@ -110,7 +113,14 @@ if not _env_report.ok:
 # Initialised before the app exists so its FastAPI integration hooks in.
 init_error_tracking()
 
-app = FastAPI(title="optcg-price-tracker API")
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    yield
+    # Flush queued application log rows (2 s deadline; the rest is counted as dropped).
+    await run_in_threadpool(log_queue.shutdown)
+
+
+app = FastAPI(title="optcg-price-tracker API", lifespan=_lifespan)
 
 
 @app.exception_handler(LockHeldError)

@@ -74,15 +74,23 @@ def _api_jwt_secret(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _app_logging_uses_test_db(monkeypatch):
-    """app.services.app_logging.record_app_log opens its own short-lived
-    session (by design - a log row must survive the caller's own transaction
-    rolling back), so it doesn't go through the get_db dependency override
-    above. Redirect it to the same in-memory sqlite engine as db_session/
-    client, or every test that exercises a code path calling record_app_log
-    would attempt a real connection to settings.DATABASE_URL instead."""
+    """app.services.app_logging writes queued rows in their own session on
+    the log engine (by design - a log row must survive the caller's own
+    transaction rolling back), so it doesn't go through the get_db dependency
+    override above. Redirect it to the same in-memory sqlite engine as
+    db_session/client, or every test that exercises a code path calling
+    record_app_log would attempt a real connection to settings.DATABASE_URL."""
     import app.services.app_logging as app_logging_module
+    from app.services.app_log_queue import log_queue
 
-    monkeypatch.setattr(app_logging_module, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(app_logging_module, "LogSessionLocal", TestingSessionLocal)
+    # Rows are queued for a background writer in the service; here each queued
+    # row is written at once in the caller's thread so tests can read it back.
+    # tests/test_app_log_queue.py turns this off to test the queue itself.
+    log_queue.reset_for_tests()
+    log_queue.inline = True
+    yield
+    log_queue.reset_for_tests()
 
 
 @pytest.fixture(autouse=True)
