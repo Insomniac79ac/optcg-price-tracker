@@ -85,6 +85,7 @@ def test_record_app_log_opens_no_session(background_queue, monkeypatch):
         raise AssertionError("record_app_log opened a session")
 
     monkeypatch.setattr(db_module, "SessionLocal", refuse)
+    monkeypatch.setattr(alq, "log_engine", refuse)
     blocker = BlockingFactory()
     background_queue.set_session_factory(blocker)
 
@@ -284,11 +285,12 @@ def test_writer_failure_counts_and_continues(db_session, factory):
 def test_log_engine_is_separate_and_small():
     from app import db
 
-    assert db.log_engine is not db.engine
-    assert db.log_engine.pool.size() == 1
-    assert db.log_engine.pool._max_overflow == 0
-    assert db.log_engine.pool._timeout == 1
-    assert str(db.log_engine.url) == str(db.engine.url)
+    engine = alq.log_engine()
+    assert engine is not db.engine
+    assert engine.pool.size() == 1
+    assert engine.pool._max_overflow == 0
+    assert engine.pool._timeout == 1
+    assert engine.url.render_as_string(hide_password=False) == db.engine.url.render_as_string(hide_password=False)
 
 
 def test_shutdown_flush_has_a_deadline():

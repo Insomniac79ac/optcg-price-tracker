@@ -458,7 +458,39 @@ def get_queue() -> AppLogQueue:
     return _default_queue
 
 
-def _log_session_factory() -> Callable[[], Any]:
-    from app.db import LogSessionLocal
+# The writer's own engine: same URL as the request engine (app.db), one
+# connection, no overflow and a short wait, so logging never takes a
+# connection from the request pool. Kept here, not in app.db, so the
+# collectors' runtime inputs (they import app.db) do not change.
+LOG_POOL_SIZE = 1
+LOG_MAX_OVERFLOW = 0
+LOG_POOL_TIMEOUT_SECONDS = 1
+LOG_CONNECT_TIMEOUT_SECONDS = 5
 
-    return LogSessionLocal
+_log_engine = None
+
+
+def log_engine():
+    global _log_engine
+    if _log_engine is None:
+        from sqlalchemy import create_engine
+
+        from app.settings import settings
+
+        url = settings.DATABASE_URL
+        connect_args = {"connect_timeout": LOG_CONNECT_TIMEOUT_SECONDS} if url.startswith("postgresql") else {}
+        _log_engine = create_engine(
+            url,
+            future=True,
+            pool_size=LOG_POOL_SIZE,
+            max_overflow=LOG_MAX_OVERFLOW,
+            pool_timeout=LOG_POOL_TIMEOUT_SECONDS,
+            connect_args=connect_args,
+        )
+    return _log_engine
+
+
+def _log_session_factory() -> Callable[[], Any]:
+    from sqlalchemy.orm import sessionmaker
+
+    return sessionmaker(bind=log_engine(), autoflush=False, autocommit=False, future=True)
