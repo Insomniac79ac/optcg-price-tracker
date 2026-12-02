@@ -164,6 +164,7 @@ class AppLogQueue:
         session_factory: Callable[[], Any] | None = None,
         *,
         clock: Callable[[], float] = time.time,
+        start_writer: bool = True,
     ) -> None:
         self._lock = threading.Lock()
         self._wake = threading.Event()
@@ -178,6 +179,7 @@ class AppLogQueue:
         self._aggregated_suppressed = 0
         self._session_factory = session_factory
         self._clock = clock
+        self._start_writer = start_writer
         self._thread: threading.Thread | None = None
         self._stopping = False
         self._last_summary_window = -1
@@ -282,6 +284,8 @@ class AppLogQueue:
     # -- writer side --------------------------------------------------------
 
     def _ensure_writer(self) -> None:
+        if not self._start_writer:
+            return
         if self._thread is not None and self._thread.is_alive():
             return
         with self._lock:
@@ -326,15 +330,16 @@ class AppLogQueue:
         for lane, entry in batch:
             try:
                 self._write_one(entry)
-            except Exception:
+            except Exception as exc:
                 failures += 1
                 with self._lock:
                     self._lane_counters[lane].write_failed += 1
                     self._summary_dirty = True
                 logger.warning(
-                    "app_log_queue: write failed (lane=%s event_type=%s); row dropped.",
+                    "app_log_queue: write failed (lane=%s event_type=%s error=%s); row dropped.",
                     lane,
                     counted_type(entry.event_type),
+                    type(exc).__name__,
                 )
             else:
                 with self._lock:
