@@ -25,9 +25,10 @@
         "services/api/app/main.py"
       ],
       "effects": [
-        "application"
+        "application",
+        "infrastructure"
       ],
-      "reason": "Application log rows are queued and written by one background thread on its own one-connection engine; callers never wait on a database connection to log. Bounded lanes with reserved audit capacity, size caps on the producer side, integer counters, a summary row and logger line when rows are dropped or fail, and a shutdown flush with a deadline from the app lifespan."
+      "reason": "Application log rows are queued and written by one background thread on its own one-connection engine; callers never wait on a database connection to log. Bounded lanes with reserved audit capacity, size caps on the producer side, integer counters, a summary row and logger line when rows are dropped or fail, and a shutdown flush with a deadline from the app lifespan. Infrastructure: the API process gains a second database engine (one connection to the staging database) and a daemon writer thread."
     },
     {
       "files": [
