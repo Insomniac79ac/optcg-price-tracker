@@ -372,3 +372,19 @@ def test_single_sign_in_events_still_produce_their_rows(db_session):
     assert [(r.event_type, r.level) for r in rows] == [
         ("admin_login_failure", "warning"), ("admin_login_throttled", "warning"), ("admin_login_success", "info")]
     assert all(set(r.context_json) == {"email_hash", "ip_hash"} for r in rows)
+
+
+def test_a_process_that_logs_and_exits_still_writes_its_rows(tmp_path):
+    import subprocess
+    import sys
+
+    out = tmp_path / "rows.txt"
+    code = (
+        "from app.services.app_log_queue import log_queue\n"
+        "from app.services.app_logging import record_app_log\n"
+        f"log_queue.writer = lambda e: open({str(out)!r}, 'a').write(e['message'] + '\\n')\n"
+        "for i in range(3):\n"
+        "    record_app_log('info', 'api', 'slow_request', f'row {i}')\n"
+    )
+    subprocess.run([sys.executable, "-c", code], cwd=APP.parent, check=True, timeout=60)
+    assert out.read_text().splitlines() == ["row 0", "row 1", "row 2"]

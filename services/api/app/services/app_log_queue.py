@@ -23,6 +23,7 @@ the admin-token gated GET /admin/rate-limit/log-queue.
 from __future__ import annotations
 
 import asyncio
+import atexit
 import hashlib
 import json
 import logging
@@ -428,3 +429,6 @@ def running_loop() -> bool:
 
 
 log_queue = AppLogQueue()
+# Command-line jobs that log and exit (market index snapshot, image mirror, ...)
+# flush their queued rows before the interpreter stops the daemon writer.
+atexit.register(log_queue.shutdown)
