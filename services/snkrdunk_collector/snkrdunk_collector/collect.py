@@ -461,6 +461,8 @@ def run_one_mapping_detailed(
                         mapping_id=mapping.id,
                         http_status=history_step.get("http_status"),
                         classification=history_step.get("classification"),
+                        **({"text_normalized": history_step["text_normalized"]}
+                           if history_step.get("text_normalized") else {}),
                         batch_run_id=batch_run_id,
                     )
                     if history_step.get("classification") == "normal_page" and "error" not in history_step:

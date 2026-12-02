@@ -438,6 +438,31 @@ class ProvenanceLoggingTests(ValidateOnlyNeverWritesTests):
         self.assertNotIn("card_code_evidence", written)
         self.assertNotIn("onepiece-cardgame.com/images", raw)
 
+    def _events_with_sales_history_evidence(self, evidence):
+        plain = self._capture
+
+        def capture(page, url, **kwargs):
+            step = plain(page, url, **kwargs)
+            if "sales-histories" in url and evidence:
+                step["text_normalized"] = evidence
+            return step
+
+        self._capture = capture
+        try:
+            return self._events()
+        finally:
+            self._capture = plain
+
+    def test_sales_history_result_logs_text_normalized_like_product_result(self):
+        evidence = {"html": {"lone_surrogates": 1, "offsets": ["12:d83d"], "original_sha256": "a" * 64}}
+        _, by_event = self._events_with_sales_history_evidence(evidence)
+        self.assertEqual(by_event["sales_history_result"]["text_normalized"], evidence)
+
+    def test_sales_history_result_has_no_text_normalized_when_nothing_was_normalized(self):
+        _, by_event = self._events_with_sales_history_evidence(None)
+        self.assertIn("sales_history_result", by_event)
+        self.assertNotIn("text_normalized", by_event["sales_history_result"])
+
     def test_logs_never_contain_credentials(self):
         raw, _ = self._events()
         for secret in ("postgresql://", "password", "PGPASSWORD", "Bearer ", "railway.internal"):

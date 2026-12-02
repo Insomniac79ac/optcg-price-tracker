@@ -407,10 +407,11 @@ def normalize_capture_text(text):
 
 
 # Exceptions our own code raises. Only these count toward the turn stop guard; a Playwright
-# timeout, navigation or network error is the source side and never counts.
+# timeout, navigation or network error is the source side and never counts. A bare ValueError
+# can come from page or image content, so it never counts either.
 LOCAL_ERROR_CLASSES = frozenset({
     "UnicodeEncodeError", "UnicodeDecodeError", "TypeError", "AttributeError", "KeyError",
-    "IndexError", "NameError", "ValueError", "AssertionError", "ZeroDivisionError",
+    "IndexError", "NameError", "AssertionError", "ZeroDivisionError",
 })
 LOCAL_ERROR_STOP_AFTER = 3
 REPEATED_LOCAL_ERROR = "repeated_local_error"

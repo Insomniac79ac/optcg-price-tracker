@@ -161,7 +161,7 @@ def test_different_local_classes_do_not_stop_the_turn():
     assert turn.stop_reason() is None
 
 
-@pytest.mark.parametrize("source_side", ["TimeoutError", "Error", "DeadlineExceeded", "JSONDecodeError"])
+@pytest.mark.parametrize("source_side", ["TimeoutError", "Error", "DeadlineExceeded", "JSONDecodeError", "ValueError"])
 def test_source_side_errors_never_count(source_side):
     turn = TurnBrowser()
     for _ in range(LOCAL_ERROR_STOP_AFTER + 2):
