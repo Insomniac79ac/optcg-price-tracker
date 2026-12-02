@@ -115,5 +115,5 @@
       "observation_window": "Delivery verify on the merge commit, then sequential /health and /version reads only, and one read of the log queue counters by the owner or Claude with the admin token."
     }
   },
-  "diff_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  "diff_sha256": "b79dcc8c498056f38d41fee447fe18149f164faaf2dfd96e22da3b46e9cee335"
 }
