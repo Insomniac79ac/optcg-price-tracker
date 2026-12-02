@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "target": "staging",
-  "mission": "SNKRDUNK capture text, turn stop and failure class (owner t935u L872 plan, owner t973u L879 cleared to build; plan reviewed by CP security GO-with-conditions). (1) Captured page text (html, title, final URL) is normalized at capture: each lone UTF-16 surrogate, which cannot be stored as text, becomes U+FFFD; the count, up to 16 offsets with code points and the sha256 of the original go in the homepage_result or product_result collector log line. Nothing else is cleaned, trimmed or replaced. Free-text error fields in collector logs are capped at 200 characters and escaped. Classification is decided on the normalized text exactly as today. (2) A due-work turn stops before its next claim after 3 attempts in a row fail with the same internal exception class (fixed allowlist; source-side timeouts and navigation errors never count); failed attempts are booked as today, the unclaimed tail stays pending, stopped_reason repeated_local_error. freshness drain gains an optional stop_check; Yuyu-Tei passes none, so its behaviour is unchanged, but freshness_integration.py is a Yuyu-Tei runtime input, so all 10 collectors roll. (3) The homepage exception class (class name only) is added to the work's failure reasons, and staging-state reports refresh work failed in 24 h by allowlisted failure class and executions in 24 h by stopped_reason, counts only, no threshold or status rule change. (4) docs/agent/INVARIANTS.md states the RAW exception in neutral words. AMBER collector release: draft PR, Claude checks it, the owner marks it Ready in a 14:00 to 03:00 MYT slot.",
+  "mission": "SNKRDUNK capture text, turn stop and failure class (owner t935u L872 plan, owner t973u L879 cleared to build). (1) Captured page text (html, title, final URL) is normalized at capture: each lone UTF-16 surrogate, which cannot be stored as text, becomes U+FFFD; the count, up to 16 offsets with code points and the sha256 of the original go in the homepage_result, product_result or sales_history_result collector log line. Nothing else is cleaned, trimmed or replaced. Free-text error fields in collector logs are capped at 200 characters and escaped. Classification is decided on the normalized text exactly as today. (2) A due-work turn stops before its next claim after 3 attempts in a row fail with the same internal exception class (fixed allowlist; source-side timeouts and navigation errors never count); failed attempts are booked as today, the unclaimed tail stays pending, stopped_reason repeated_local_error. freshness drain gains an optional stop_check; Yuyu-Tei passes none, so its behaviour is unchanged, but freshness_integration.py is a Yuyu-Tei runtime input, so all 10 collectors roll. (3) The homepage exception class (class name only) is added to the work's failure reasons, and staging-state reports refresh work failed in 24 h by allowlisted failure class and executions in 24 h by stopped_reason, counts only, no threshold or status rule change. (4) docs/agent/INVARIANTS.md states the RAW exception in neutral words. AMBER collector release: draft PR, Claude checks it, the owner marks it Ready in a 14:00 to 03:00 MYT slot.",
   "classification": "AMBER",
   "red_decisions": {
     "ambiguous_approval": false,
@@ -63,6 +63,7 @@
     {
       "files": [
         "services/snkrdunk_collector/tests/test_capture_text_normalization.py",
+        "services/snkrdunk_collector/tests/test_validate_only_never_writes.py",
         "services/api/tests/test_freshness_adapters_postgres.py",
         "scripts/tests/test_generate_staging_state.py",
         "scripts/tests/test_ops_runbooks.py"
@@ -70,7 +71,7 @@
       "effects": [
         "tests"
       ],
-      "reason": "Normalization cases (lone high, lone low, joined pair untouched, unjoined pair, over the offset cap, nothing else changed), classification unchanged, log lines never raise, turn guard counting rules, PostgreSQL drain stops after 3 and the next turn takes the untouched tail first, no stop_check drains as before, failure class allowlist with no message text."
+      "reason": "Normalization cases (lone high, lone low, joined pair untouched, unjoined pair, over the offset cap, nothing else changed), classification unchanged, log lines never raise, turn guard counting rules, PostgreSQL drain stops after 3 and the next turn takes the untouched tail first, no stop_check drains as before, failure class allowlist with no message text, the sales-history log line carries the normalization evidence like the product line."
     }
   ],
   "safeguards": {
