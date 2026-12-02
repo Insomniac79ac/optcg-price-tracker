@@ -3493,6 +3493,33 @@ class RateLimitStatusOut(BaseModel):
     platform_header_requests: int
     unverified_requests: int
     mismatch_requests: int
+    # Application log queue and blocked-request counters: integers only.
+    log_queue: "LogQueueStatusOut"
+
+
+class LogQueueLaneOut(BaseModel):
+    enqueued: int
+    dropped: int
+    written: int
+    write_failed: int
+    depth: int
+    capacity: int
+
+
+class RateLimitGroupCountsOut(BaseModel):
+    blocked_requests: int
+    blocked_in_window: int
+    distinct_sources_in_window: int
+
+
+class LogQueueStatusOut(BaseModel):
+    lanes: dict[str, LogQueueLaneOut]
+    event_types: dict[str, int]
+    aggregated: int
+    rate_limit: dict[str, RateLimitGroupCountsOut] = {}
+
+
+RateLimitStatusOut.model_rebuild()
 
 
 # --- version / release status -------------------------------------------
