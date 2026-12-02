@@ -358,7 +358,62 @@ def log_event(event: str, **fields) -> None:
         if key in fields and fields[key] is not None
     )
     message = f"{event} {summary}".strip()
-    print(json.dumps({"message": message, "event": event, **fields}, separators=(",", ":"), ensure_ascii=False))
+    line = json.dumps({"message": message, "event": event, **fields}, separators=(",", ":"), ensure_ascii=False)
+    try:
+        line.encode("utf-8")
+    except UnicodeEncodeError:
+        # A field holding text that cannot be encoded (a lone surrogate) is escaped, never
+        # allowed to raise at the print.
+        line = json.dumps({"message": message, "event": event, **fields}, separators=(",", ":"))
+    print(line)
+
+
+LOG_TEXT_MAX = 200
+
+
+def log_text(value, limit=LOG_TEXT_MAX):
+    """Free text for a log field: non-ASCII escaped, at most `limit` characters."""
+    if value is None:
+        return None
+    return str(value).encode("ascii", "backslashreplace").decode("ascii")[:limit]
+
+
+# Text that cannot be stored (a lone UTF-16 surrogate) is the one thing replaced in captured
+# page text (docs/agent/INVARIANTS.md). In a Python str a valid pair is already one astral
+# character, so any surrogate code point left is lone, including an unjoined high+low pair.
+LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+NORMALIZED_OFFSETS_MAX = 16
+
+
+def normalize_capture_text(text):
+    """(text, evidence). Text that encodes as UTF-8 is returned unchanged with evidence None.
+    Otherwise each lone surrogate becomes U+FFFD and the evidence holds the count, up to
+    NORMALIZED_OFFSETS_MAX "<offset>:<code point hex>" entries and the sha256 of the original
+    (encoded with surrogatepass): verifiable by hash, not rebuildable."""
+    if not isinstance(text, str):
+        return text, None
+    try:
+        text.encode("utf-8")
+        return text, None
+    except UnicodeEncodeError:
+        pass
+    found = [(m.start(), ord(m.group())) for m in LONE_SURROGATE.finditer(text)]
+    evidence = {
+        "lone_surrogates": len(found),
+        "offsets": [f"{offset}:{point:04x}" for offset, point in found[:NORMALIZED_OFFSETS_MAX]],
+        "original_sha256": hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest(),
+    }
+    return LONE_SURROGATE.sub("\ufffd", text), evidence
+
+
+# Exceptions our own code raises. Only these count toward the turn stop guard; a Playwright
+# timeout, navigation or network error is the source side and never counts.
+LOCAL_ERROR_CLASSES = frozenset({
+    "UnicodeEncodeError", "UnicodeDecodeError", "TypeError", "AttributeError", "KeyError",
+    "IndexError", "NameError", "ValueError", "AssertionError", "ZeroDivisionError",
+})
+LOCAL_ERROR_STOP_AFTER = 3
+REPEATED_LOCAL_ERROR = "repeated_local_error"
 
 
 class DeadlineExceeded(Exception):
@@ -546,6 +601,16 @@ def goto_and_capture(page: Page, url: str, *, before_parse=None, condition_price
     seen: list = []
     listener = None
     trace = None
+    normalized: dict = {}
+
+    def captured(field, value):
+        value, evidence = normalize_capture_text(value)
+        if evidence is None:
+            normalized.pop(field, None)
+        else:
+            normalized[field] = evidence
+        return value
+
     try:
         if condition_prices:
             def listener(response):
@@ -558,13 +623,14 @@ def goto_and_capture(page: Page, url: str, *, before_parse=None, condition_price
         response = page.goto(url, wait_until="domcontentloaded", timeout=30000)
         page.wait_for_timeout(1500)
         status = response.status if response else None
-        html = page.content()
-        title = page.title()
+        html = captured("html", page.content())
+        title = captured("title", page.title())
+        final_url = captured("final_url", page.url)
         classification, evidence = classify_page(status, html, title)
         prices = chips = None
         embedded = None
         if condition_prices and status == 200 and classification == "normal_page":
-            product_id = expected_price_product(page.url)
+            product_id = expected_price_product(final_url)
             if product_id is not None:
                 embedded = embedded_size_chips(html, product_id)
                 if embedded["status"] == "embedded_absent":
@@ -575,7 +641,7 @@ def goto_and_capture(page: Page, url: str, *, before_parse=None, condition_price
         elif condition_prices:
             prices, chips = _settle_condition_prices(page, seen, status, classification, should_stop)
             if prices["status"] == "response_200":
-                html = page.content()
+                html = captured("html", page.content())
                 rendered = chips_show_a_price(html)
                 render_end = time.monotonic() + PRICE_CHIPS_RENDER_MAX_S
                 # The body holds prices but none is on the page yet: give the render a
@@ -583,16 +649,17 @@ def goto_and_capture(page: Page, url: str, *, before_parse=None, condition_price
                 while (rendered is False and prices.get("body_listings") == "prices"
                        and time.monotonic() < render_end):
                     page.wait_for_timeout(PRICE_CHIPS_POLL_MS)
-                    html = page.content()
+                    html = captured("html", page.content())
                     rendered = chips_show_a_price(html)
-                title = page.title()
+                title = captured("title", page.title())
+                final_url = captured("final_url", page.url)
                 classification, evidence = classify_page(status, html, title)
                 prices = confirm_prices_loaded(prices, html, rendered=rendered)
         elapsed = time.monotonic() - start
         keep_chips = chips is not None and prices["status"] not in EXTRACTABLE_PRICE_STATUSES
         if before_parse is not None:
             before_parse({
-                "html": html, "http_status": status, "final_url": page.url,
+                "html": html, "http_status": status, "final_url": final_url,
                 **({"condition_prices": prices} if prices is not None else {}),
                 # The body is kept where the page showed no price: the evidence for why.
                 **({"price_chips": chips} if keep_chips else {}),
@@ -609,7 +676,7 @@ def goto_and_capture(page: Page, url: str, *, before_parse=None, condition_price
             if prices.get("embedded_sha256"):
                 evidence.append(f"embedded_size_chips_sha256:{prices['embedded_sha256']}")
         return {
-            "final_url": page.url,
+            "final_url": final_url,
             "http_status": status,
             "page_title": title,
             "classification": classification,
@@ -618,10 +685,12 @@ def goto_and_capture(page: Page, url: str, *, before_parse=None, condition_price
             "elapsed_s": round(elapsed, 3),
             "html": html,
             **({"condition_prices": prices} if prices is not None else {}),
+            **({"text_normalized": normalized} if normalized else {}),
         }
     except Exception as exc:  # noqa: BLE001 - record and continue, never crash the run
         elapsed = time.monotonic() - start
-        return {"error": f"{type(exc).__name__}: {exc}", "elapsed_s": round(elapsed, 3)}
+        return {"error": log_text(f"{type(exc).__name__}: {exc}"), "error_class": type(exc).__name__,
+                "elapsed_s": round(elapsed, 3)}
     finally:
         if listener is not None:
             try:
@@ -691,6 +760,10 @@ class TurnBrowser:
         self.warm = False
         self.launches = 0
         self.warmups = 0
+        # Consecutive attempts that failed with the same local exception class (turn stop
+        # guard). Kept across discards: a discarded browser is the case being counted.
+        self.local_error_class = None
+        self.local_error_count = 0
 
     def ensure(self):
         """The live context, launching one if the turn has none. Call under
@@ -745,3 +818,19 @@ class TurnBrowser:
         self.warm = False
 
     close = discard
+
+    def note_attempt(self, error_class=None):
+        """Record how one attempt ended: the class name of a local exception, or None."""
+        if error_class not in LOCAL_ERROR_CLASSES:
+            self.local_error_class, self.local_error_count = None, 0
+        elif error_class == self.local_error_class:
+            self.local_error_count += 1
+        else:
+            self.local_error_class, self.local_error_count = error_class, 1
+
+    def stop_reason(self):
+        """REPEATED_LOCAL_ERROR once LOCAL_ERROR_STOP_AFTER attempts in a row failed with the
+        same local exception class, else None. Read before each claim (freshness drain)."""
+        if self.local_error_count >= LOCAL_ERROR_STOP_AFTER:
+            return REPEATED_LOCAL_ERROR
+        return None
