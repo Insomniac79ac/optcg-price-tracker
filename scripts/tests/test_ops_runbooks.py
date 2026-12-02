@@ -1460,12 +1460,28 @@ class StagingStateSummary(unittest.TestCase):
         self.assertEqual(out["operational_health"]["snkrdunk"], "DEGRADED")
         self.assertEqual(out["operational_detail"]["snkrdunk"], {
             "reasons": ["backoff", "deadline_misses", "due_work_deficit"], "backoff": 56, "overdue": 137,
-            "refresh_failures_24h": {"transient_failure": {"attempts": 743, "latest": "2026-11-29T01:06:35Z"}}})
+            "refresh_failures_24h": {"transient_failure": {"attempts": 743, "latest": "2026-11-29T01:06:35Z"}},
+            "failure_classes_24h": {}, "execution_stops_24h": {}})
+
+    def test_detail_carries_failure_classes_and_execution_stops(self):
+        snapshot = self.snapshot([])
+        snapshot["operational_health"]["snkrdunk"] = {
+            "status": "DEGRADED", "reasons": ["transient"], "due_work": {"backoff": 3, "overdue": 0}}
+        snapshot["snkrdunk"] = {"due_work": {
+            "outcomes": [{"name": "snkrdunk", "kind": "refresh", "outcome": "transient_failure",
+                          "attempts": 3, "latest": "l"}],
+            "failure_classes_24h": {"homepage_error:UnicodeEncodeError": {"items": 3, "latest": "l"}},
+            "execution_stops_24h": {"repeated_local_error": 1, "work_bound": 4}}}
+        detail = staging_state.summary(snapshot, {"repository": {"sha": "h"}},
+                                       {"mission_actions": []})["operational_detail"]["snkrdunk"]
+        self.assertEqual(detail["failure_classes_24h"], {"homepage_error:UnicodeEncodeError": 3})
+        self.assertEqual(detail["execution_stops_24h"], {"repeated_local_error": 1, "work_bound": 4})
 
     def test_detail_is_empty_not_missing_when_the_snapshot_has_no_counts(self):
         out = staging_state.summary(self.snapshot([]), {"repository": {"sha": "h"}}, {"mission_actions": []})
         self.assertEqual(out["operational_detail"], {
-            "yuyu": {"reasons": [], "backoff": 0, "overdue": 0, "refresh_failures_24h": {}}})
+            "yuyu": {"reasons": [], "backoff": 0, "overdue": 0, "refresh_failures_24h": {},
+                     "failure_classes_24h": {}, "execution_stops_24h": {}}})
         self.assertEqual(out["operational_health"], {"yuyu": "HEALTHY"})
 
 

@@ -51,4 +51,10 @@ select s.name,w.last_failure,w.last_outcome,count(*) from freshness_work w join 
 -- mapping_status
 select s.name,m.review_status,m.is_active,m.manual_verified,count(*) from source_card_mappings m join sources s on s.id=m.source_id where m.superseded_at is null group by 1,2,3,4 order by 1,2,3,4;
 
+-- failure_classes_24h
+select s.name,coalesce(substring(w.last_failure from 'homepage_error:[A-Za-z_][A-Za-z0-9_]{0,63}'),substring(w.last_failure from 'condition_prices:[a-z0-9_]{1,40}'),substring(w.last_failure from 'watchdog_triggered'),substring(w.last_failure from 'classification=navigation_error'),'other') failure_class,count(*) items,max(w.last_failure_at) latest from freshness_work w join sources s on s.id=w.source_id where w.kind='refresh' and w.last_outcome='transient_failure' and w.last_failure_at>=now()-interval '24 hours' group by 1,2 order by 1,2;
+
+-- execution_stops_24h
+select service,context_json->'exit'->>'stopped_reason' stopped_reason,count(*) executions from app_log_events where event_type='raw_execution_finished' and created_at>=now()-interval '24 hours' group by 1,2 order by 1,2;
+
 ROLLBACK;
