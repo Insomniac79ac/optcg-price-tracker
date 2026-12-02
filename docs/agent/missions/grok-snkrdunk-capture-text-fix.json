@@ -1,0 +1,177 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "mission": "SNKRDUNK capture text, turn stop and failure class (owner t935u L872 plan, owner t973u L879 cleared to build; plan reviewed by CP security GO-with-conditions). (1) Captured page text (html, title, final URL) is normalized at capture: each lone UTF-16 surrogate, which cannot be stored as text, becomes U+FFFD; the count, up to 16 offsets with code points and the sha256 of the original go in the homepage_result or product_result collector log line. Nothing else is cleaned, trimmed or replaced. Free-text error fields in collector logs are capped at 200 characters and escaped. Classification is decided on the normalized text exactly as today. (2) A due-work turn stops before its next claim after 3 attempts in a row fail with the same internal exception class (fixed allowlist; source-side timeouts and navigation errors never count); failed attempts are booked as today, the unclaimed tail stays pending, stopped_reason repeated_local_error. freshness drain gains an optional stop_check; Yuyu-Tei passes none, so its behaviour is unchanged, but freshness_integration.py is a Yuyu-Tei runtime input, so all 10 collectors roll. (3) The homepage exception class (class name only) is added to the work's failure reasons, and staging-state reports refresh work failed in 24 h by allowlisted failure class and executions in 24 h by stopped_reason, counts only, no threshold or status rule change. (4) docs/agent/INVARIANTS.md states the RAW exception in neutral words. AMBER collector release: draft PR, Claude checks it, the owner marks it Ready in a 14:00 to 03:00 MYT slot.",
+  "classification": "AMBER",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "services/snkrdunk_collector/snkrdunk_collector/browser.py",
+        "services/snkrdunk_collector/snkrdunk_collector/collect.py",
+        "services/snkrdunk_collector/snkrdunk_collector/due.py"
+      ],
+      "effects": [
+        "application",
+        "infrastructure"
+      ],
+      "reason": "SNKRDUNK collector runtime: normalize captured text with evidence, capped and escaped log text, turn stop guard on repeated identical internal errors, homepage exception class in the failure reasons. Collector release of snkrdunk-collector."
+    },
+    {
+      "files": [
+        "services/api/app/services/freshness_integration.py"
+      ],
+      "effects": [
+        "application",
+        "infrastructure"
+      ],
+      "reason": "Optional stop_check read before each claim in the due-work drain; None keeps today's behaviour. A runtime input of both collector fleets (changed_runtime_inputs), so the 9 Yuyu-Tei shards are re-released with no behaviour change."
+    },
+    {
+      "files": [
+        "scripts/generate_staging_state.py",
+        "scripts/ops/staging_state.py",
+        "docs/agent/evidence/staging-state-read.sql"
+      ],
+      "effects": [
+        "state_observation"
+      ],
+      "reason": "Two reviewed read-only aggregate queries (failure class of refresh work failed in 24 h, executions in 24 h by stopped_reason), allowlisted in Python, reported beside the existing 24 h outcomes in CURRENT_STATE and the staging-state ops summary. The connect block and every threshold and status rule are unchanged."
+    },
+    {
+      "files": [
+        "docs/agent/INVARIANTS.md"
+      ],
+      "effects": [
+        "documentation"
+      ],
+      "reason": "States the one RAW exception: text that cannot be stored is replaced with U+FFFD and recorded by count, offsets and hash; verifiable by hash, not rebuildable; nothing else is changed under it."
+    },
+    {
+      "files": [
+        "services/snkrdunk_collector/tests/test_capture_text_normalization.py",
+        "services/api/tests/test_freshness_adapters_postgres.py",
+        "scripts/tests/test_generate_staging_state.py",
+        "scripts/tests/test_ops_runbooks.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Normalization cases (lone high, lone low, joined pair untouched, unjoined pair, over the offset cap, nothing else changed), classification unchanged, log lines never raise, turn guard counting rules, PostgreSQL drain stops after 3 and the next turn takes the untouched tail first, no stop_check drains as before, failure class allowlist with no message text."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "10 staging collectors (sequential CI release)"
+      ],
+      "routes": [
+        "No new route. No extra source request: the guard only removes requests a failing turn would have made."
+      ],
+      "dependencies": [
+        "staging at 3b8ac260; no open PR must merge first. #323 (draft) shares no files and waits behind this in the owner's order."
+      ],
+      "deployment_impact": "Each collector is re-uploaded on the merge commit in its own slot, with automatic rollback to the deployment captured before upload. Must start 06:00-22:59 UTC; team rule: collector deliveries only 14:00 to 03:00 MYT. The API rebuilds (services/api changes) with no behaviour change on its routes. No schema change, no new variable or secret.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 180
+    },
+    "recovery": {
+      "artifact": "3b8ac260",
+      "procedure": "The rollout captures each collector's live deployment before upload and restores it on failure; recovery_deployment_id rows are the live deployments read from Railway on 2 Dec 2026 before this PR (21 Nov re-release). Code: native revert PR with its own mission file, redeploying the collectors from the reverted code. Rows written under the normalization stay valid text after a revert; no data repair is needed.",
+      "trigger": "A collector failing after release, any rise in homepage or product failures in collector logs, a turn stopping with repeated_local_error on a healthy night, or a change in capture results on the post-release due runs.",
+      "backup": "Not applicable: no schema change and no row written by this PR.",
+      "validation": [
+        "services/snkrdunk_collector/tests",
+        "services/yuyutei_collector/tests",
+        "services/api/tests/test_freshness_adapters_postgres.py",
+        "scripts/tests/test_generate_staging_state.py",
+        "scripts/tests/test_ops_runbooks.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "services/snkrdunk_collector/snkrdunk_collector/browser.py",
+        "services/snkrdunk_collector/snkrdunk_collector/collect.py",
+        "services/snkrdunk_collector/snkrdunk_collector/due.py",
+        "services/api/app/services/freshness_integration.py"
+      ],
+      "observation_window": "Delivery verify, including natural collector receipts on the merge commit. Then one SNKRDUNK and one Yuyu-Tei due run read back from the run log, a staging-state run showing failure_classes_24h and execution_stops_24h, and 24 h of SNKRDUNK logs with no homepage_gate_failed caused by an internal error. Then the version-record follow-up (docs/agent/STAGING_FLEET.json) merges before anything else is armed."
+    }
+  },
+  "deployment_verification": {
+    "yuyu_reader_component": "merge",
+    "snkr_component": "merge",
+    "collector_services": [
+      {
+        "name": "yuyutei-collector-shard-0",
+        "service_id": "6e39e82e-f73c-4eae-930c-7bf4dc7f2d67",
+        "recovery_deployment_id": "0b78d0b1-f5be-4b5e-a5fd-3a21aa1ff886"
+      },
+      {
+        "name": "yuyutei-collector-shard-1",
+        "service_id": "8912a70e-0bc3-4e2f-89dd-8fab56af5acd",
+        "recovery_deployment_id": "eb07dd1f-69d8-4793-9d01-31533f83a0db"
+      },
+      {
+        "name": "yuyutei-collector-shard-2",
+        "service_id": "0169974d-e181-4454-8a0d-65733a76cdb3",
+        "recovery_deployment_id": "59cf4145-4255-4fbb-bd80-6a40e9e9e760"
+      },
+      {
+        "name": "yuyutei-collector-shard-3",
+        "service_id": "5150aeb3-108b-40ef-8091-7c796edb299a",
+        "recovery_deployment_id": "ade42635-1d9e-42c3-9326-d972e5f7365d"
+      },
+      {
+        "name": "yuyutei-collector-shard-4-v2",
+        "service_id": "2f4b87da-369d-4b95-8341-0123e6c1c442",
+        "recovery_deployment_id": "2b3b4d69-89fd-4ed2-be77-79713f16059b"
+      },
+      {
+        "name": "yuyutei-collector-shard-5",
+        "service_id": "9666f7cb-516b-4bdd-a4dc-10ded8276b2e",
+        "recovery_deployment_id": "bc57c8a9-fd6c-43c2-b1b5-77a21d7b0d50"
+      },
+      {
+        "name": "yuyutei-collector-shard-6",
+        "service_id": "54051b0c-359d-47ec-8dcb-32535350c35f",
+        "recovery_deployment_id": "e5ca5503-3764-431d-9a14-182b9c1ac837"
+      },
+      {
+        "name": "yuyutei-collector-shard-7",
+        "service_id": "0eb249e7-ba9f-4d39-bdd4-802c0a23f9f3",
+        "recovery_deployment_id": "42fdf7b6-edfd-463e-9f99-20506557863b"
+      },
+      {
+        "name": "yuyutei-collector-shard-8",
+        "service_id": "f83b902e-f79c-49f4-a2f6-b13018be1926",
+        "recovery_deployment_id": "00cd8cf4-c46a-4bde-9339-352cf252dcb9"
+      },
+      {
+        "name": "snkrdunk-collector",
+        "service_id": "2d7ab69b-ec1f-4c66-8da1-9c8769a6d14a",
+        "recovery_deployment_id": "e8e30d7f-af80-4f6d-bede-a5aedab4b30a"
+      }
+    ]
+  },
+  "diff_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}
