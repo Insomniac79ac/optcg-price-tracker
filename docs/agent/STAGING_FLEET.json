@@ -7,8 +7,8 @@
       "scripts/verify_snkr_published_discovery_component.py",
       "scripts/verify_yuyu_raw_reader_component.py"
     ],
-    "snkr_component": "770c574a924c3bea77daf1e3fc9a69b697964b8a",
-    "yuyu_reader_component": "770c574a924c3bea77daf1e3fc9a69b697964b8a",
+    "snkr_component": "bc0add544ad5b61a83c0580bfd4a380ab53b8a14",
+    "yuyu_reader_component": "bc0add544ad5b61a83c0580bfd4a380ab53b8a14",
     "yuyu_capacity_cadence": true
   },
   "operational_notes": [
