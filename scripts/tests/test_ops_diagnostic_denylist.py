@@ -113,6 +113,37 @@ class SensitiveNames(unittest.TestCase):
         self.assertIsNone(refused("select 1 from prints where name = 'token email'"))
 
 
+class SystemCatalogs(unittest.TestCase):
+    def test_role_mapping_and_session_catalogs_refused(self):
+        for sql in ["select rolpassword from pg_authid", "select * from pg_catalog.pg_authid",
+                    "select passwd from pg_shadow", "select * from pg_user_mapping",
+                    "select * from pg_user_mappings", "select query from pg_stat_activity",
+                    "select * from \"pg_stat_activity\"", "select query from pg_stat_statements",
+                    "select * from pg_stat_statements_info", "select rolpassword from pg_roles",
+                    "select count(*) from PG_AUTHID"]:
+            with self.subTest(sql=sql):
+                self.assertIn("catalog", refused(sql) or "")
+
+    def test_pg_roles_attribute_without_password_allowed(self):
+        self.assertIsNone(refused("select rolsuper as is_superuser from pg_roles where rolname = current_user"))
+
+    def test_catalog_name_inside_a_literal_or_longer_identifier_allowed(self):
+        self.assertIsNone(refused("select 1 from prints where name = 'pg_authid'"))
+        self.assertIsNone(refused("select 1 as pg_stat_activity_count_x from prints where false"))
+
+
+class RunbookRoleAttributes(unittest.TestCase):
+    def test_one_boolean_and_no_role_name(self):
+        statements = diagnostic.load("runbook-role-attributes")
+        self.assertEqual(list(statements), ["is_superuser"])
+        sql = statements["is_superuser"].lower()
+        self.assertTrue(sql.startswith("select rolsuper as is_superuser from pg_roles"))
+        select_list = sql.split(" from ", 1)[0]
+        self.assertNotIn("rolname", select_list)
+        self.assertNotIn("current_user", select_list)
+        self.assertFalse(diagnostic.declares_print_ids(statements))
+
+
 class ShippedDiagnostics(unittest.TestCase):
     def test_every_sql_file_present_parses(self):
         # Every .sql file present, not a fixed count (CP security b119fab).

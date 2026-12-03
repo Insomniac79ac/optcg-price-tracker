@@ -51,6 +51,11 @@ SENSITIVE = re.compile(
     r"|email|password|password_hash|secret|token|access_token|refresh_token|google_sub|pgpassword"
     r"|context_json|traceback)\b", re.I)
 APP_LOG_TEXT = re.compile(r"\bmessage\b", re.I)
+# System catalogs and views that hold role credentials, user mappings or other sessions' query text
+# never go into a public result either. pg_roles stays readable (its password column is masked) and
+# its password column name is refused anyway.
+SYSTEM_CATALOG = re.compile(
+    r"\b(pg_authid|pg_shadow|pg_user_mapping\w*|pg_stat_activity|pg_stat_statements\w*|rolpassword)\b", re.I)
 # Optional bounded input (SEC-001 R13): a statement declares it with this placeholder, and the
 # value is bound as a SQL parameter (an int array), never formatted into the SQL text.
 PRINT_IDS = "%(print_ids)s"
@@ -95,6 +100,9 @@ def parse(text, expand=None):
         if hit or (re.search(r"\bapp_log_events\b", blanked, re.I) and APP_LOG_TEXT.search(blanked)):
             word = hit.group(0) if hit else "message"
             raise common.Refused(f"{name}: names a user-data table or credential column {word!r}")
+        hit = SYSTEM_CATALOG.search(blanked)
+        if hit:
+            raise common.Refused(f"{name}: names a role, user mapping or session catalog {hit.group(0)!r}")
         if "%" in body.replace(PRINT_IDS, "") and PRINT_IDS in body:
             raise common.Refused(f"{name}: a statement with {PRINT_IDS} may not use another %")
         for key in re.findall(r"\{\{(\w+)\}\}", body):
