@@ -39,10 +39,10 @@
       "dependencies": [
         "staging at bc0add54 or later (#325 delivered)"
       ],
-      "deployment_impact": "No intended service change: records the fleet the #325 delivery produced. The delivery scope may still decide full and re-upload the collectors (as #281 and #301 did); collector runtime inputs from bc0add54 to head are unchanged.",
+      "deployment_impact": "No collector release: this mission requests no collector_services, so scripts/deploy_staging_collectors.py returns before any upload (the #305 pin's deploy step finished in under a second). The delivery scope decides full because STAGING_FLEET.json is a delivery input, so the delivery verify runs and waits for natural collector runs at bc0add54. Collector runtime inputs from bc0add54 to head are unchanged.",
       "database_writes": 0,
       "source_requests": 0,
-      "estimated_runtime_minutes": 70
+      "estimated_runtime_minutes": 45
     },
     "recovery": {
       "artifact": "bc0add544ad5b61a83c0580bfd4a380ab53b8a14",
