@@ -98,5 +98,5 @@
       "observation_window": "Delivery verify on the merge commit, then sequential GET /health and /version only, and an ops-readonly read that app_log_events keeps receiving rows after the merge."
     }
   },
-  "diff_sha256": "eb46961e179594978d83487d09fdf160b9cc01cc250b739da7da30097b6d93f6"
+  "diff_sha256": "ec72d52e0a92ebd18e239af21000928b41079ddb1bb1a20f2aa423a0bdd3b968"
 }
