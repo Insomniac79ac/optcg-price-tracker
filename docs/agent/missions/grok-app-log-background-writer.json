@@ -45,12 +45,13 @@
         "services/api/tests/test_app_log_queue.py",
         "services/api/tests/conftest.py",
         "services/api/tests/test_app_logging.py",
-        "services/api/tests/test_rate_limit.py"
+        "services/api/tests/test_rate_limit.py",
+        "services/api/tests/test_app_log_context_keys.py"
       ],
       "effects": [
         "tests"
       ],
-      "reason": "Callers open no session, the event loop keeps running while the writer is blocked, lane isolation and writes resume, reserved audit capacity, per-source counting, summary rows, counters with a fixed key set, bounded limiter maps, size caps and redaction, writer failure counted, writer engine separate and small, shutdown deadline, status route integers only. The test session writes queued rows in the test thread so existing row assertions keep working."
+      "reason": "Callers open no session, the event loop keeps running while the writer is blocked, lane isolation and writes resume, reserved audit capacity, per-source counting, summary rows, counters with a fixed key set, bounded limiter maps, size caps and redaction, writer failure counted, writer engine separate and small, shutdown deadline, status route integers only. The test session writes queued rows in the test thread so existing row assertions keep working. Every literal context key our own log calls write, and the rate_limit_summary row, survive sanitize_context (CEO 2 Dec 22:35 MYT)."
     }
   ],
   "safeguards": {
