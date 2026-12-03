@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "mission": "Pin snkr_component and yuyu_reader_component in STAGING_FLEET.json to bc0add54 (the #325 merge), whose staging-automerge released all ten collectors (9 Yuyu-Tei shards and snkrdunk-collector, each deployment recorded at source bc0add54) and passed its delivery verify (CI run 47054290450, job staging-automerge 144074050324, success, 2026-12-03 07:00Z to 08:01Z; rollout 07:18Z to 07:34Z; verify 08:00Z). Required as the next staging merge after a collector delivery.",
+  "target": "staging",
+  "classification": "AMBER",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "docs/agent/STAGING_FLEET.json"
+      ],
+      "effects": [
+        "infrastructure"
+      ],
+      "reason": "snkr_component 770c574a -> bc0add54 and yuyu_reader_component 770c574a -> bc0add54; nothing else changes (both were released by #325). Alembic revision e216c1c45131 unchanged."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "Verify staging merge expectations for the collector fleet"
+      ],
+      "routes": [
+        "Fleet state only; no runtime route"
+      ],
+      "dependencies": [
+        "staging at bc0add54 or later (#325 delivered)"
+      ],
+      "deployment_impact": "No intended service change: records the fleet the #325 delivery produced. The delivery scope may still decide full and re-upload the collectors (as #281 and #301 did); collector runtime inputs from bc0add54 to head are unchanged.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 70
+    },
+    "recovery": {
+      "artifact": "bc0add544ad5b61a83c0580bfd4a380ab53b8a14",
+      "procedure": "Native revert PR with its own mission file.",
+      "trigger": "Verify staging merge reports an unexpected collector source after this merge.",
+      "backup": "Not applicable: no schema or row change.",
+      "validation": [
+        "scripts/tests/test_staging_mission.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "docs/agent/STAGING_FLEET.json"
+      ],
+      "observation_window": "This merge's delivery verify (SNKR and Yuyu reader component checks at bc0add54)."
+    }
+  },
+  "diff_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}
