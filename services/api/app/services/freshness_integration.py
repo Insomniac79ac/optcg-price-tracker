@@ -571,11 +571,14 @@ def _drain(
     max_work=None,
     discovery_runner=None,
     telemetry=None,
+    stop_check=None,
 ):
     """Serial bounded chunks. Claim just-in-time so unstarted tails stay pending.
 
     chunk_size bounds each inner chunk, not the catalogue. No calendar sleep;
     immediately select the next due chunk within the existing runtime budget.
+    `stop_check` (optional) is read before each claim; a truthy return is a fixed
+    reason string that ends the turn as `stopped_reason`, leaving the tail pending.
     """
     if (
         not 1 <= chunk_size <= 100
@@ -611,6 +614,11 @@ def _drain(
             if monotonic() + mapping_seconds > deadline:
                 if telemetry is not None:
                     telemetry["stopped_reason"] = "runtime_bound"
+                return results
+            stop = stop_check() if stop_check is not None else None
+            if stop:
+                if telemetry is not None:
+                    telemetry["stopped_reason"] = stop
                 return results
             # A full shared claim cap can clear while this scheduled consumer
             # still has runtime. Retry only that explicit refusal for <=30s;

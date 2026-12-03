@@ -76,10 +76,19 @@ def operational_detail(snapshot):
             if isinstance(row, dict) and row.get("kind") == "refresh"
             and row.get("outcome") and row["outcome"] not in _SUCCESS_OUTCOMES
         }
+        source_due = (snapshot.get(alias) or {}).get("due_work") or {}
         detail[alias] = {
             "reasons": list(section.get("reasons") or []),
             "backoff": due.get("backoff", 0) or 0,
             "overdue": due.get("overdue", 0) or 0,
             "refresh_failures_24h": failures,
+            # Failed refresh work by failure class (exception class or price-load status,
+            # allowlisted in generate_staging_state.refresh_failure_class) and executions by
+            # stopped_reason, e.g. repeated_local_error. Counts only.
+            "failure_classes_24h": {
+                name: (row or {}).get("items", 0)
+                for name, row in (source_due.get("failure_classes_24h") or {}).items()
+            },
+            "execution_stops_24h": dict(source_due.get("execution_stops_24h") or {}),
         }
     return detail

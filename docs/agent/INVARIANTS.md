@@ -62,7 +62,12 @@ Market Index/Market Value inputs.
 
 ## Data and source integrity
 
-Persist raw snapshots before extracting or transforming source data. Build and
+Persist raw snapshots before extracting or transforming source data. Raw snapshots
+are stored as captured, with one exception: characters that cannot be stored as
+text (lone surrogates) are replaced with U+FFFD, and the count, up to 16 offsets
+and the sha256 of the original are recorded in the collector log. Such a snapshot
+is verifiable by hash, not rebuildable. Nothing else is ever cleaned, trimmed or
+replaced under this exception. Build and
 validate new behavior against mocks before live scraping. Preserve manual mappings,
 foreign-key lineage, deduplication, singleton/lease guards, admission and source
 budgets. Never create duplicate or uncontrolled source requests. Widespread
