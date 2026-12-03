@@ -15,17 +15,18 @@
     "significant_recurring_cost": false,
     "yuyu_sale_policy": false
   },
-  "mission": "Docs wording: shorten one sentence in docs/agent/STAGING_DELIVERY.md (approved RED work section) so it states only that the owner's hand merge is the control. Documentation only; no rule, check or workflow changes.",
+  "mission": "Docs wording: shorten two sentences in docs/agent/STAGING_DELIVERY.md and one sentence in docs/agent/AUTONOMY_POLICY.md so each states only the rule it already records. Documentation only; no rule, check or workflow changes. No collector release; release size: none.",
   "classification": "GREEN",
   "impacts": [
     {
       "files": [
-        "docs/agent/STAGING_DELIVERY.md"
+        "docs/agent/STAGING_DELIVERY.md",
+        "docs/agent/AUTONOMY_POLICY.md"
       ],
       "effects": [
         "documentation"
       ],
-      "reason": "Wording only; the rule it describes (owner_merge_only, owner hand merge) is unchanged."
+      "reason": "Wording only; the rules they describe (auth, security and build supply chain stay DATA; owner_merge_only, owner hand merge) are unchanged."
     }
   ],
   "safeguards": {
@@ -60,7 +61,8 @@
         "agent-state-tests"
       ],
       "post_change": [
-        "docs/agent/STAGING_DELIVERY.md"
+        "docs/agent/STAGING_DELIVERY.md",
+        "docs/agent/AUTONOMY_POLICY.md"
       ],
       "observation_window": "None."
     }
