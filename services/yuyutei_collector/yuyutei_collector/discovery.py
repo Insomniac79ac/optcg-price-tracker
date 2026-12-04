@@ -89,6 +89,7 @@ class SlugEnumeration:
     budget_exhausted: bool = False
     page_budget_exhausted: bool = False
     unfetched_pages: int = 0
+    unencodable_listing_rows: int = 0
     enumeration_complete: bool = True
     advertised_scopes: dict[str, str] = field(default_factory=dict)
 
@@ -156,6 +157,7 @@ def enumerate_slug(
             }
         )
         result.advertised_scopes.update(scraped.get("advertised_scopes", {}))
+        result.unencodable_listing_rows += scraped.get("unencodable_listing_rows", 0)
         if scraped["pagination_links"]:
             result.pagination_seen = True
 
@@ -190,8 +192,13 @@ def enumerate_slug(
         bool(unvisited) and len(result.pages_fetched) >= max_pages
     )
     result.unfetched_pages = len(unvisited)
+    # A dropped row (text that cannot be encoded) is a product this run did not read,
+    # so the slug is not a complete statement of what the source lists: counts that
+    # rely on completeness (products sharing a card code) must not treat it as one.
     result.enumeration_complete = not (
-        result.budget_exhausted or result.page_budget_exhausted
+        result.budget_exhausted
+        or result.page_budget_exhausted
+        or result.unencodable_listing_rows
     )
     result.distinct_source_products = len(seen)
     result.foreign_series_seen = sorted(foreign)
@@ -298,6 +305,7 @@ def _slug_metrics(
         "enumeration_complete": enumeration.enumeration_complete,
         "page_budget_exhausted": enumeration.page_budget_exhausted,
         "unfetched_pages": enumeration.unfetched_pages,
+        "unencodable_listing_text": enumeration.unencodable_listing_rows,
         "parsed_card_codes": len(codes),
         "unparseable_codes": len(kept) - len(codes),
         "distinct_card_codes": len(code_counts),

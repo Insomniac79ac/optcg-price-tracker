@@ -278,6 +278,22 @@ class CollectorFailureIsolationTest(unittest.TestCase):
         self.assertEqual(second.stage, "written")
         self.assertEqual(factory.launches, launches_before + 1)
 
+    def test_exception_text_reaches_failure_reason_escaped_and_capped(self):
+        """Security (4 Dec 2026): exception text in a reason, and so in the
+        stored failure_reason, is escaped and at most LOG_TEXT_MAX characters."""
+        from yuyutei_collector.batch import _attempt_telemetry
+        from yuyutei_collector.browser import LOG_TEXT_MAX
+
+        factory = self.install(self.healthy_responses())
+        factory.new_context_error = PlaywrightError("é" * 300)
+
+        outcome = run_one_mapping_detailed(self.session, 10)
+        self.assertEqual(outcome.stage, "operational_error")
+        failure_reason = _attempt_telemetry(outcome)["failure_reason"]
+        self.assertTrue(failure_reason.isascii())
+        self.assertLessEqual(len(failure_reason), LOG_TEXT_MAX)
+        self.assertIn("\\xe9", failure_reason)
+
     def test_a_launch_that_never_returns_is_marked_browser_unusable(self):
         factory = self.install(self.healthy_responses())
         factory.launch_error = PlaywrightError("Timeout 30000ms exceeded launching browser")
