@@ -63,8 +63,8 @@
         "No new route. GET /admin/rate-limit/status (admin token) gains a log_queue object of integers."
       ],
       "dependencies": [
-        "staging at 3b8ac260 or later",
-        "no other DATA delivery running or armed (one at a time): the SNKRDUNK collector release (#325) delivers and its version record merges first"
+        "staging at 79741b08 or later",
+        "no other DATA delivery running or armed (one at a time); no ops-write run in progress when it is marked Ready"
       ],
       "deployment_impact": "API rebuild only. changed_runtime_inputs for snkrdunk and yuyutei: empty (import-graph), so no collector is released. No schema change, no new variable or secret.",
       "database_writes": 0,
@@ -72,7 +72,7 @@
       "estimated_runtime_minutes": 30
     },
     "recovery": {
-      "artifact": "3b8ac260e9d1a5b241597b61475abc8399e520f8",
+      "artifact": "79741b0886431399b336625a40b9db42a6057b15",
       "procedure": "Native revert PR with its own mission file; the API rebuilds from the reverted code. Log rows already written stay as they are.",
       "trigger": "The API fails to start, a route that logs returns an error, app_log_events stops receiving rows while the status counters show writes failing, or the status route changes an existing key.",
       "backup": "Not applicable: no schema change and no row written by this PR.",
