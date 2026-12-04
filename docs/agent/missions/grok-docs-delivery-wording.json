@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "mission": "Docs wording: shorten two sentences in docs/agent/STAGING_DELIVERY.md and one sentence in docs/agent/AUTONOMY_POLICY.md so each states only the rule it already records. Documentation only; no rule, check or workflow changes. No collector release; release size: none.",
+  "classification": "GREEN",
+  "impacts": [
+    {
+      "files": [
+        "docs/agent/STAGING_DELIVERY.md",
+        "docs/agent/AUTONOMY_POLICY.md"
+      ],
+      "effects": [
+        "documentation"
+      ],
+      "reason": "Wording only; the rules they describe (auth, security and build supply chain stay DATA; owner_merge_only, owner hand merge) are unchanged."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "docs only"
+      ],
+      "routes": [
+        "none"
+      ],
+      "dependencies": [
+        "none"
+      ],
+      "deployment_impact": "None.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 1
+    },
+    "recovery": {
+      "artifact": "bc0add544ad5b61a83c0580bfd4a380ab53b8a14",
+      "procedure": "Native revert.",
+      "trigger": "Wrong wording.",
+      "backup": "Not applicable.",
+      "validation": [
+        "scripts/tests/test_staging_mission.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "docs/agent/STAGING_DELIVERY.md",
+        "docs/agent/AUTONOMY_POLICY.md"
+      ],
+      "observation_window": "None."
+    }
+  },
+  "diff_sha256": "452e0f4ac601b646b2b4d0b9a13ae6e00760d45b90d36f6719cc7fdca71f80ee"
+}

@@ -50,6 +50,7 @@ from snkrdunk_collector.browser import (
     fetch_bytes,
     goto_and_capture,
     log_event,
+    log_text,
 )
 from snkrdunk_collector.config import settings
 from snkrdunk_collector.db import SessionLocal
@@ -160,6 +161,11 @@ def _load_mapping(session, mapping_id: int) -> tuple[SourceCardMapping | None, S
         if card_print is None:
             reasons.append(f"card_print_not_found:{mapping.card_print_id}")
     return mapping, source, card_print, reasons
+
+
+def failure_class_name(name) -> str:
+    """An exception class name as it may appear in stored reasons; anything else is "other"."""
+    return name if isinstance(name, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", name) else "other"
 
 
 def _capture_in_turn(turn, freshness, navigate, holder) -> bool:
@@ -288,6 +294,10 @@ def run_one_mapping_detailed(
         "sales_history_html": None,
         "sales_history_url": None,
         "sales_history_http_status": None,
+        # Class name of a local exception the capture hit (turn stop guard), and the homepage's
+        # exception class when the warm-up failed with one (failure class in the work's reasons).
+        "local_error_class": None,
+        "homepage_error_class": None,
     }
 
     def navigate(page, warm_up):
@@ -302,9 +312,14 @@ def run_one_mapping_detailed(
                 mapping_id=mapping.id,
                 http_status=homepage_step.get("http_status"),
                 classification=homepage_step.get("classification"),
-                error=homepage_step.get("error"),
+                error=log_text(homepage_step.get("error")),
+                **({"text_normalized": homepage_step["text_normalized"]}
+                   if homepage_step.get("text_normalized") else {}),
                 batch_run_id=batch_run_id,
             )
+            if "error" in homepage_step:
+                holder["homepage_error_class"] = homepage_step.get("error_class")
+                holder["local_error_class"] = homepage_step.get("error_class")
 
             homepage_ok = (
                 "error" not in homepage_step
@@ -332,9 +347,13 @@ def run_one_mapping_detailed(
                 http_status=product_step.get("http_status"),
                 classification=product_step.get("classification"),
                 condition_prices=product_step.get("condition_prices"),
-                error=product_step.get("error"),
+                error=log_text(product_step.get("error")),
+                **({"text_normalized": product_step["text_normalized"]}
+                   if product_step.get("text_normalized") else {}),
                 batch_run_id=batch_run_id,
             )
+            if "error" in product_step:
+                holder["local_error_class"] = product_step.get("error_class")
             holder["product_classification"] = product_step.get("classification")
             holder["product_classification_evidence"] = product_step.get("classification_evidence")
             holder["product_condition_prices"] = product_step.get("condition_prices")
@@ -442,6 +461,8 @@ def run_one_mapping_detailed(
                         mapping_id=mapping.id,
                         http_status=history_step.get("http_status"),
                         classification=history_step.get("classification"),
+                        **({"text_normalized": history_step["text_normalized"]}
+                           if history_step.get("text_normalized") else {}),
                         batch_run_id=batch_run_id,
                     )
                     if history_step.get("classification") == "normal_page" and "error" not in history_step:
@@ -472,6 +493,7 @@ def run_one_mapping_detailed(
         return homepage_ok
 
     turn_ok = False
+    local_error = None
     try:
         try:
             with deadline(settings.TOTAL_RUN_TIMEOUT_S, "total_run"):
@@ -509,19 +531,26 @@ def run_one_mapping_detailed(
             raise
         except Exception as exc:  # never leave a half-written row
             session.rollback()
-            log_event("collection_error", mapping_id=mapping_id, error=f"{type(exc).__name__}: {exc}", batch_run_id=batch_run_id)
+            local_error = type(exc).__name__
+            log_event("collection_error", mapping_id=mapping_id, error=log_text(f"{type(exc).__name__}: {exc}"),
+                      batch_run_id=batch_run_id)
             return MappingOutcome(mapping_id=mapping_id, stage="operational_error", reasons=[f"{type(exc).__name__}: {exc}"])
     finally:
         # Anything but a clean capture discards the warmed browser, so the
         # next attempt starts (and captures the homepage) like a fresh run.
         if turn is not None and not turn_ok:
             turn.discard("attempt_not_clean")
+        if turn is not None:
+            turn.note_attempt(local_error or holder["local_error_class"])
 
     classification = holder["product_classification"]
     source_denied = classification in SOURCE_DENIAL_CLASSIFICATIONS
 
     if holder["extraction"] is None:
         reasons = [f"no_extraction_attempted:classification={classification}"]
+        if holder["homepage_error_class"]:
+            # The exception class only, never its message (failure class in the health summary).
+            reasons.append("homepage_error:" + failure_class_name(holder["homepage_error_class"]))
         if classification == PRICES_NOT_LOADED:
             # Which way the prices failed to load (condition_prices:<status>, and the stored
             # size-chips body's hash) reaches the work's last_failure, so health can tell a
