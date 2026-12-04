@@ -93,6 +93,48 @@ class StateTests(unittest.TestCase):
             state["coverage"]["one_or_more_sources_pct"], round(2254 / 4320 * 100, 4)
         )
 
+    def test_failure_classes_are_allowlisted_counts_without_message_text(self):
+        evidence = fixture()
+        evidence["database"]["failure_classes_24h"] = [
+            {"name": "snkrdunk", "failure_class": "homepage_error:UnicodeEncodeError", "items": 3,
+             "latest": "2026-12-01T00:30:00+00:00", "last_failure": "secret message text"},
+            {"name": "snkrdunk", "failure_class": "classification=navigation_error", "items": 2,
+             "latest": "2026-12-01T00:20:00+00:00"},
+            {"name": "snkrdunk", "failure_class": "homepage_error:Bad Name: leaked text", "items": 1,
+             "latest": None},
+            {"name": "snkrdunk", "failure_class": "other", "items": 4, "latest": None},
+            {"name": "yuyutei", "failure_class": "watchdog_triggered", "items": 5, "latest": None},
+        ]
+        evidence["database"]["execution_stops_24h"] = [
+            {"service": "snkrdunk-collector", "stopped_reason": "repeated_local_error", "executions": 1},
+            {"service": "snkrdunk-collector", "stopped_reason": "Some Text: x", "executions": 2},
+            {"service": "snkrdunk-collector", "stopped_reason": None, "executions": 1},
+            {"service": "yuyutei-collector-1", "stopped_reason": "work_bound", "executions": 6},
+        ]
+        state = generator.build_state(generator.sanitize(evidence))
+        snkr = state["snkrdunk"]["due_work"]
+        self.assertEqual(snkr["failure_classes_24h"], {
+            "homepage_error:UnicodeEncodeError": {"items": 3, "latest": "2026-12-01T00:30:00+00:00"},
+            "navigation_error": {"items": 2, "latest": "2026-12-01T00:20:00+00:00"},
+            "other": {"items": 5, "latest": None}})
+        self.assertEqual(snkr["execution_stops_24h"], {"repeated_local_error": 1, "other": 2, "none": 1})
+        self.assertEqual(state["yuyu"]["due_work"]["failure_classes_24h"],
+                         {"watchdog_triggered": {"items": 5, "latest": None}})
+        self.assertEqual(state["yuyu"]["due_work"]["execution_stops_24h"], {"work_bound": 6})
+        self.assertNotIn("secret message text", json.dumps(state, default=str))
+        self.assertNotIn("leaked text", json.dumps(state, default=str))
+
+    def test_evidence_without_failure_classes_still_builds(self):
+        state = generator.build_state(generator.sanitize(fixture()))
+        self.assertEqual(state["snkrdunk"]["due_work"]["failure_classes_24h"], {})
+        self.assertEqual(state["snkrdunk"]["due_work"]["execution_stops_24h"], {})
+
+    def test_the_failure_class_queries_are_reviewed_selects(self):
+        queries = generator.load_queries()
+        for name in ("failure_classes_24h", "execution_stops_24h"):
+            self.assertTrue(queries[name].lstrip().lower().startswith("select "))
+        self.assertNotIn("last_failure,", queries["failure_classes_24h"].split("from")[0])
+
     def test_work_counts_sum_across_policy_versions(self):
         evidence = fixture()
         evidence["database"]["work"] = [
@@ -269,7 +311,7 @@ class StateTests(unittest.TestCase):
 
     def test_query_file_contains_only_expected_reads(self):
         queries = generator.load_queries()
-        self.assertEqual(len(queries), 16)
+        self.assertEqual(len(queries), 18)  # 16 plus failure_classes_24h and execution_stops_24h
         self.assertIn("coverage", queries)
         for query in queries.values():
             self.assertTrue(query.strip().lower().startswith(("select ", "with ")))

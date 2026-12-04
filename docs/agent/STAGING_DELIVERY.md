@@ -148,9 +148,7 @@ which first asks the base branch's `product_lane.py`. PRODUCT requires all of:
 - it touches no auth/security path and nothing in the web app's build and
   supply chain (`package.json`, lockfile, `.npmrc`, Dockerfiles,
   `apps/web/scripts/`, `next.config`). Those are always DATA (owner,
-  2026-11-14): a line in the PR description can't prove a review, because the
-  author writes it. They stay DATA until an approval the PR author can't create
-  exists (SEC-001).
+  2026-11-14).
 
 Anything else, or any error, runs today's mission checks unchanged against the
 PR's mission.
@@ -189,9 +187,8 @@ link to the owner's approval (`https://github.com/Insomniac79ac/optcg-price-trac
 `.../content-pipeline/...`), it declares `classification: RED`, and it meets every AMBER
 safeguard. `policy-gate` then outputs `owner_merge_only=true`: `staging-pr-live` reports the PR
 as not current and `staging-automerge` refuses to arm it, whatever its labels or draft state, so
-only the owner merges it by hand. The link documents the approval; it can't prove it (until
-SEC-001, anything in the repo can be written with the owner's token). The hand merge is the
-control. Because a hand merge never rolls out collectors or runs a RAW migration, approved RED
+only the owner merges it by hand. The link documents the approval; the owner's hand merge is
+the control. Because a hand merge never rolls out collectors or runs a RAW migration, approved RED
 work may not change a collector's runtime inputs or request either; split those into their own
 mission. A `target` other than staging is never approvable.
 

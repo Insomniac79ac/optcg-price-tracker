@@ -1592,6 +1592,86 @@ def test_snkr_turn_unclean_capture_discards_and_next_attempt_rewarms(db, monkeyp
         assert homepage_snapshots(session) == 2
 
 
+class BrokenHomepageTransport(TurnTransport):
+    """The homepage warm-up raises the same internal error on every attempt."""
+
+    def new_page(self):
+        page = super().new_page()
+
+        def title():
+            if page.url == "https://snkrdunk.com/":
+                raise UnicodeEncodeError("utf-8", "\ud83d", 0, 1, "surrogates not allowed")
+            return "Fixture"
+
+        page.title.side_effect = title
+        return page
+
+
+def run_guarded_turn(factory, source, transport, monkeypatch):
+    import collections
+    import functools
+    from app.services.freshness_integration import _drain
+    from snkrdunk_collector.browser import TurnBrowser
+
+    telemetry = collections.defaultdict(int, stopped_reason=None)
+    turn = TurnBrowser(playwright_factory=transport.factory)
+    try:
+        with factory() as session:
+            results = _drain(session, source, "fixture",
+                             functools.partial(collect.run_one_mapping_detailed, turn=turn),
+                             runtime_seconds=1200, mapping_seconds=180, chunk_size=2,
+                             delay_seconds=0, clock=lambda: T0, sleep=lambda _: None,
+                             telemetry=telemetry, stop_check=turn.stop_reason)
+    finally:
+        turn.close()
+    return results, telemetry
+
+
+def test_snkr_turn_stops_after_three_identical_local_errors_and_leaves_the_tail_pending(
+    db, monkeypatch
+):
+    factory, source, mid, pid = db
+    ids = [mid] + [mapping(factory, source, pid, product) for product in range(200, 204)]
+    for item in ids:
+        seed(factory, item)
+    results, telemetry = run_guarded_turn(factory, source, BrokenHomepageTransport(monkeypatch),
+                                          monkeypatch)
+    assert len(results) == 3
+    assert telemetry["stopped_reason"] == "repeated_local_error"
+    with factory() as session:
+        attempts = session.scalars(select(FreshnessAttempt).order_by(FreshnessAttempt.id)).all()
+        assert len(attempts) == 3 and {a.outcome for a in attempts} == {"transient_failure"}
+        tried = {a.work_id for a in attempts}
+        works = session.scalars(select(FreshnessWork)).all()
+        failed = [w for w in works if w.id in tried]
+        untouched = [w for w in works if w.id not in tried]
+        assert len(untouched) == 2
+        # Booked as today, with the exception class only (never its message).
+        for work in failed:
+            assert work.last_outcome == "transient_failure"
+            assert "homepage_error:UnicodeEncodeError" in work.last_failure
+            assert "surrogates not allowed" not in work.last_failure
+        assert all(w.state == "pending" and w.last_outcome is None for w in untouched)
+        untouched_ids = {w.id for w in untouched}
+
+    # The next turn takes the untouched tail first, not the three that just failed.
+    results, telemetry = run_guarded_turn(factory, source, TurnTransport(monkeypatch), monkeypatch)
+    assert len(results) == 2 and telemetry["stopped_reason"] != "repeated_local_error"
+    with factory() as session:
+        attempts = session.scalars(select(FreshnessAttempt).order_by(FreshnessAttempt.id)).all()
+        assert {a.work_id for a in attempts[3:]} == untouched_ids
+        assert {a.outcome for a in attempts[3:]} == {"captured"}
+
+
+def test_snkr_turn_without_a_stop_reason_drains_as_before(db, monkeypatch):
+    factory, source, mid, pid = db
+    ids = [mid] + [mapping(factory, source, pid, product) for product in range(200, 204)]
+    for item in ids:
+        seed(factory, item)
+    results, telemetry = run_guarded_turn(factory, source, TurnTransport(monkeypatch), monkeypatch)
+    assert len(results) == 5 and telemetry["stopped_reason"] != "repeated_local_error"
+
+
 def test_snkr_run_due_owns_and_always_closes_one_turn_browser(db, monkeypatch):
     from snkrdunk_collector import due as snkr_due
     from snkrdunk_collector.browser import TurnBrowser

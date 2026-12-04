@@ -190,6 +190,8 @@ def run_due(
                     discovery_runner=discovery_runner,
                     delay_seconds=max(0, settings.SNKRDUNK_REQUEST_DELAY_MS) / 1000,
                     ownership_check=assert_lock_owned,
+                    # Ends the turn after repeated identical local errors (browser.TurnBrowser).
+                    stop_check=turn.stop_reason if turn is not None else None,
                 )
             finally:
                 if turn is not None:
