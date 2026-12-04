@@ -42,7 +42,7 @@ from urllib.parse import urljoin, urlparse
 
 from playwright.sync_api import sync_playwright
 
-from yuyutei_collector.browser import deadline, log_event
+from yuyutei_collector.browser import deadline, log_event, log_text
 from yuyutei_collector.config import settings
 from yuyutei_collector.discover import CARD_CODE_RE
 
@@ -304,7 +304,7 @@ def run_probe(
                 except SourceDenied as exc:
                     # Stop everything. Not this slug only, and never a retry:
                     # the source declined and the probe's answer is to leave.
-                    report["stopped_reason"] = f"source_denied: {exc}"
+                    report["stopped_reason"] = log_text(f"source_denied: {exc}")
                     break
                 total += result["products_discovered"]
                 report["sets"].append(result)
