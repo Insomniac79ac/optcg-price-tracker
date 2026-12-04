@@ -55,7 +55,9 @@ APP_LOG_TEXT = re.compile(r"\bmessage\b", re.I)
 # never go into a public result either. pg_roles stays readable (its password column is masked) and
 # its password column name is refused anyway.
 SYSTEM_CATALOG = re.compile(
-    r"\b(pg_authid|pg_shadow|pg_user_mapping\w*|pg_stat_activity|pg_stat_statements\w*|rolpassword)\b", re.I)
+    r"\b(pg_authid|pg_shadow|pg_user_mapping\w*|user_mapping\w*|pg_stat_activity|pg_stat_statements\w*"
+    r"|pg_stat_get_activity|pg_stat_get_backend_activity|pg_subscription\w*|pg_largeobject\w*"
+    r"|pg_file_settings|pg_hba_file_rules|pg_ident_file_mappings|pg_settings|rolpassword)\b", re.I)
 # Optional bounded input (SEC-001 R13): a statement declares it with this placeholder, and the
 # value is bound as a SQL parameter (an int array), never formatted into the SQL text.
 PRINT_IDS = "%(print_ids)s"
@@ -77,6 +79,31 @@ def _strip_comments(sql):
     return re.sub(r"--[^\n]*", "", sql)
 
 
+def _quoted_identifier_with_quote(sql):
+    """The first double-quoted identifier that holds a single quote, or None.
+
+    Keeps literal blanking unambiguous: identifiers stay plain. Walks the text once, honouring
+    '' and \"\" escapes."""
+    i, n = 0, len(sql)
+    while i < n:
+        c = sql[i]
+        if c in "'\"":
+            j = i + 1
+            while j < n:
+                if sql[j] == c:
+                    if j + 1 < n and sql[j + 1] == c:
+                        j += 2
+                        continue
+                    break
+                j += 1
+            if c == '"' and "'" in sql[i + 1:j]:
+                return sql[i:j + 1]
+            i = j + 1
+        else:
+            i += 1
+    return None
+
+
 def parse(text, expand=None):
     """{name: sql} or Refused. Validation runs on the file text, before expansion."""
     statements = dict(re.findall(r"^-- ([a-z0-9_]+)\n(.*?);\s*$", text, re.M | re.S))
@@ -92,6 +119,9 @@ def parse(text, expand=None):
         form = LITERAL_FORMS.search(body)
         if form:
             raise common.Refused(f"{name}: escape, Unicode or dollar-quoted literal or block comment {form.group(0)!r}")
+        quoted = _quoted_identifier_with_quote(body)
+        if quoted:
+            raise common.Refused(f"{name}: a quoted identifier may not hold a single quote")
         blanked = re.sub(r"'[^']*'", "''", body)
         hit = FORBIDDEN.search(blanked)
         if hit:

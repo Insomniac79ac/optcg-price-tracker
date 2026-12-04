@@ -124,12 +124,35 @@ class SystemCatalogs(unittest.TestCase):
             with self.subTest(sql=sql):
                 self.assertIn("catalog", refused(sql) or "")
 
+    def test_more_session_mapping_and_settings_catalogs_refused(self):
+        for sql in ["select * from pg_stat_get_activity(null)", "select pg_stat_get_backend_activity(1)",
+                    "select * from information_schema.user_mapping_options",
+                    "select * from information_schema.user_mappings", "select * from pg_subscription",
+                    "select * from pg_largeobject", "select * from pg_largeobject_metadata",
+                    "select * from pg_file_settings", "select * from pg_hba_file_rules",
+                    "select * from pg_ident_file_mappings", "select name, setting from pg_settings",
+                    "select * from \"pg_settings\""]:
+            with self.subTest(sql=sql):
+                self.assertIn("catalog", refused(sql) or "")
+
     def test_pg_roles_attribute_without_password_allowed(self):
         self.assertIsNone(refused("select rolsuper as is_superuser from pg_roles where rolname = current_user"))
 
     def test_catalog_name_inside_a_literal_or_longer_identifier_allowed(self):
         self.assertIsNone(refused("select 1 from prints where name = 'pg_authid'"))
         self.assertIsNone(refused("select 1 as pg_stat_activity_count_x from prints where false"))
+
+
+class QuotedIdentifiers(unittest.TestCase):
+    def test_single_quote_inside_quoted_identifier_refused(self):
+        for sql in ["select 1 as \"a'b\" from pg_authid", "select 1 as \"x'\", email from prints",
+                    "select \"it's\" from prints"]:
+            with self.subTest(sql=sql):
+                self.assertIn("quoted identifier", refused(sql) or "")
+
+    def test_ordinary_quoted_identifiers_and_quotes_in_literals_allowed(self):
+        self.assertIsNone(refused("select 1 as \"count\" from prints where name = 'say \"hi\"'"))
+        self.assertIsNone(refused("select 1 as \"a\"\"b\" from prints where name = 'it''s'"))
 
 
 class RunbookRoleAttributes(unittest.TestCase):
