@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app import market_value_writer as writer
 from app.models.market_value_point import MarketValuePoint
-from app.services import app_logging, job_locks
+from app.services import job_locks
+from app.services.app_log_queue import get_queue
 from app.services.job_locks import LockHeldError, acquire_lock, release_lock
 from tests.test_market_value_persistence import replay_fixture
 
@@ -89,7 +90,9 @@ def pg_session(pg_engine, monkeypatch):
         )
     factory = sessionmaker(bind=pg_engine, autoflush=False, autocommit=False)
     monkeypatch.setattr(job_locks, "SessionLocal", factory)
-    monkeypatch.setattr(app_logging, "SessionLocal", factory)
+    # Application log rows are written by the log queue (app.services.app_log_queue);
+    # the conftest makes it synchronous in tests, so point it at this database.
+    monkeypatch.setattr(get_queue(), "_session_factory", factory)
     monkeypatch.setattr(
         writer,
         "load_market_value_replay_input",
