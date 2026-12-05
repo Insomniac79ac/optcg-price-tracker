@@ -19,6 +19,16 @@ Two lanes, both bounded and thread-safe:
 A full lane drops the row and counts it. Counters are plain integers kept
 under a lock that is held only for the increment, never across IO, and are
 never dropped or reset by queue pressure. snapshot() exposes integers only.
+
+A second daemon thread, the ticker, never touches the database. Every
+TICK_SECONDS it runs the registered window closers (for example the
+rate-limit summary) and the once-per-window summary logger line, so both
+keep coming while a database write is slow or stuck.
+
+Shutdown (stop/flush) is bounded by one deadline in total. Rows the writer
+took but had not finished, and rows still queued, are counted per lane as
+shutdown_dropped (also part of dropped) and reported in one integers-only
+logger line, so enqueued == written + dropped + write_failed + depth.
 """
 
 from __future__ import annotations
@@ -42,6 +52,7 @@ GENERAL_BATCH = 50
 WRITE_BACKOFF_MAX_SECONDS = 5.0
 SHUTDOWN_FLUSH_SECONDS = 2.0
 SUMMARY_WINDOW_SECONDS = 60
+TICK_SECONDS = 5.0
 MAX_SOURCES_PER_WINDOW = 256
 OTHER = "other"
 
@@ -147,6 +158,7 @@ class _LaneCounters:
     dropped: int = 0
     written: int = 0
     write_failed: int = 0
+    shutdown_dropped: int = 0
 
 
 @dataclass
@@ -165,9 +177,21 @@ class AppLogQueue:
         *,
         clock: Callable[[], float] = time.time,
         start_writer: bool = True,
+        tick_seconds: float = TICK_SECONDS,
     ) -> None:
         self._lock = threading.Lock()
         self._wake = threading.Event()
+        self._stop_event = threading.Event()
+        # One drainer at a time (writer thread, shutdown drainer or a test).
+        self._drain_lock = threading.Lock()
+        # Rows taken off a lane and not yet counted as written or failed.
+        # Kept on the queue object so a shutdown can count them as dropped.
+        self._in_flight: deque[tuple[str, LogEntry]] = deque()
+        self._tick_seconds = tick_seconds
+        self._ticker: threading.Thread | None = None
+        # Callables run by the ticker with force=False and by stop() with
+        # force=True: each closes its own window when it has ended.
+        self._window_closers: list[Callable[[bool], Any]] = []
         self._lanes: dict[str, deque[LogEntry]] = {
             LANE_AUDIT: deque(),
             LANE_GENERAL: deque(),
@@ -201,6 +225,10 @@ class AppLogQueue:
     def add_snapshot_source(self, source: Callable[[], dict[str, Any]]) -> None:
         with self._lock:
             self._extra_snapshots.append(source)
+
+    def add_window_closer(self, closer: Callable[[bool], Any]) -> None:
+        with self._lock:
+            self._window_closers.append(closer)
 
     # -- producer side (never blocks on IO) ---------------------------------
 
@@ -261,7 +289,9 @@ class AppLogQueue:
                     "dropped": self._lane_counters[lane].dropped,
                     "written": self._lane_counters[lane].written,
                     "write_failed": self._lane_counters[lane].write_failed,
-                    "depth": len(self._lanes[lane]),
+                    "shutdown_dropped": self._lane_counters[lane].shutdown_dropped,
+                    "depth": len(self._lanes[lane])
+                    + sum(1 for (name, _) in self._in_flight if name == lane),
                     "capacity": self._capacity[lane],
                 }
                 for lane in LANES
@@ -283,30 +313,42 @@ class AppLogQueue:
 
     # -- writer side --------------------------------------------------------
 
+    def ensure_writer(self) -> None:
+        """Starts the writer and ticker threads unless a test runs the queue
+        synchronously. Safe to call often."""
+        if not self.synchronous_for_tests:
+            self._ensure_writer()
+
     def _ensure_writer(self) -> None:
         if not self._start_writer:
             return
-        if self._thread is not None and self._thread.is_alive():
+        writer_alive = self._thread is not None and self._thread.is_alive()
+        ticker_alive = self._ticker is not None and self._ticker.is_alive()
+        if writer_alive and ticker_alive:
             return
         with self._lock:
-            if self._stopping or (self._thread is not None and self._thread.is_alive()):
+            if self._stopping:
                 return
-            self._thread = threading.Thread(
-                target=self._run, name="app-log-writer", daemon=True
-            )
-            self._thread.start()
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(
+                    target=self._run, name="app-log-writer", daemon=True
+                )
+                self._thread.start()
+            if self._ticker is None or not self._ticker.is_alive():
+                self._ticker = threading.Thread(
+                    target=self._run_ticker, name="app-log-ticker", daemon=True
+                )
+                self._ticker.start()
 
-    def _take_batch(self) -> list[tuple[str, LogEntry]]:
-        """Whole audit lane first, then up to GENERAL_BATCH general rows."""
-        with self._lock:
-            batch: list[tuple[str, LogEntry]] = []
-            audit = self._lanes[LANE_AUDIT]
-            while audit:
-                batch.append((LANE_AUDIT, audit.popleft()))
-            general = self._lanes[LANE_GENERAL]
-            for _ in range(min(GENERAL_BATCH, len(general))):
-                batch.append((LANE_GENERAL, general.popleft()))
-            return batch
+    def _take_batch_locked(self) -> None:
+        """Whole audit lane first, then up to GENERAL_BATCH general rows,
+        moved to the in-flight list."""
+        audit = self._lanes[LANE_AUDIT]
+        while audit:
+            self._in_flight.append((LANE_AUDIT, audit.popleft()))
+        general = self._lanes[LANE_GENERAL]
+        for _ in range(min(GENERAL_BATCH, len(general))):
+            self._in_flight.append((LANE_GENERAL, general.popleft()))
 
     def _write_one(self, entry: LogEntry) -> None:
         from app.models import AppLogEvent
@@ -321,30 +363,73 @@ class AppLogQueue:
         finally:
             db.close()
 
-    def drain_once(self) -> int:
-        """Writes one batch in the calling thread. Returns rows attempted.
-        Used by the writer thread, the shutdown flush and tests."""
+    def _pending_locked(self) -> int:
+        return len(self._in_flight) + sum(len(q) for q in self._lanes.values())
+
+    def drain_once(self, deadline: float | None = None) -> int:
+        """Writes one batch in the calling thread. Returns rows attempted
+        (negative count of failures if any failed). With a deadline
+        (time.monotonic() value) it stops between rows once the deadline
+        passes and leaves the rest in flight. Used by the writer thread, the
+        shutdown drainer and tests."""
         self._maybe_enqueue_summary()
-        batch = self._take_batch()
-        failures = 0
-        for lane, entry in batch:
-            try:
-                self._write_one(entry)
-            except Exception as exc:
-                failures += 1
+        if deadline is None:
+            acquired = self._drain_lock.acquire()
+        else:
+            acquired = self._drain_lock.acquire(timeout=max(0.0, deadline - time.monotonic()))
+        if not acquired:
+            return 0
+        try:
+            with self._lock:
+                if not self._in_flight:
+                    self._take_batch_locked()
+            attempted = 0
+            failures = 0
+            is_writer = threading.current_thread() is self._thread
+            while True:
+                if deadline is not None and time.monotonic() >= deadline:
+                    break
+                if is_writer and self._stopping:
+                    # stop() takes over the rest under its deadline.
+                    break
                 with self._lock:
-                    self._lane_counters[lane].write_failed += 1
-                    self._summary_dirty = True
-                logger.warning(
-                    "app_log_queue: write failed (lane=%s event_type=%s error=%s); row dropped.",
-                    lane,
-                    counted_type(entry.event_type),
-                    type(exc).__name__,
-                )
-            else:
-                with self._lock:
-                    self._lane_counters[lane].written += 1
-        return len(batch) if not failures else -failures
+                    if not self._in_flight:
+                        break
+                    item = self._in_flight[0]
+                lane, entry = item
+                attempted += 1
+                try:
+                    self._write_one(entry)
+                except Exception as exc:
+                    failures += 1
+                    with self._lock:
+                        if self._in_flight and self._in_flight[0] is item:
+                            self._in_flight.popleft()
+                            self._lane_counters[lane].write_failed += 1
+                            self._summary_dirty = True
+                    logger.warning(
+                        "app_log_queue: write failed (lane=%s event_type=%s error=%s); row dropped.",
+                        lane,
+                        counted_type(entry.event_type),
+                        type(exc).__name__,
+                    )
+                else:
+                    with self._lock:
+                        # A shutdown that already counted this row as
+                        # dropped has removed it; it is not counted twice.
+                        if self._in_flight and self._in_flight[0] is item:
+                            self._in_flight.popleft()
+                            self._lane_counters[lane].written += 1
+            return attempted if not failures else -failures
+        finally:
+            self._drain_lock.release()
+
+    def _drain_until(self, deadline: float) -> None:
+        while time.monotonic() < deadline:
+            with self._lock:
+                if self._pending_locked() == 0:
+                    return
+            self.drain_once(deadline=deadline)
 
     def _run(self) -> None:
         backoff = 0.0
@@ -355,43 +440,93 @@ class AppLogQueue:
                 return
             while True:
                 result = self.drain_once()
+                if self._stopping:
+                    return
                 if result == 0:
                     backoff = 0.0
                     break
                 if result < 0:
                     backoff = min(WRITE_BACKOFF_MAX_SECONDS, max(0.5, backoff * 2))
-                    time.sleep(backoff)
-                    if self._stopping:
+                    if self._stop_event.wait(backoff):
                         return
 
-    def flush(self, deadline_seconds: float = SHUTDOWN_FLUSH_SECONDS) -> int:
-        """Drains both lanes in the calling thread under a deadline; what is
-        left when the deadline passes is counted as dropped. Returns the
-        number of rows left over."""
-        end = time.monotonic() + deadline_seconds
-        while time.monotonic() < end:
-            with self._lock:
-                pending = sum(len(q) for q in self._lanes.values())
-            if pending == 0:
-                return 0
-            self.drain_once()
+    def _run_ticker(self) -> None:
+        while not self._stop_event.wait(self._tick_seconds):
+            self.tick()
+
+    def tick(self, force: bool = False) -> None:
+        """Closes ended windows and emits the summary logger line. Never
+        touches the database, so a stuck write cannot hold it up."""
         with self._lock:
-            left = 0
+            closers = list(self._window_closers)
+        for closer in closers:
+            try:
+                closer(force)
+            except Exception:  # a broken closer must not stop the ticker
+                logger.warning("app_log_queue: window closer failed", exc_info=True)
+        self._maybe_enqueue_summary()
+
+    def _sweep_at_shutdown(self) -> int:
+        """Counts every row still queued or in flight as dropped at shutdown
+        and logs one integers-only line. Returns the number of rows."""
+        with self._lock:
+            per_lane = {lane: 0 for lane in LANES}
+            while self._in_flight:
+                lane, _ = self._in_flight.popleft()
+                per_lane[lane] += 1
             for lane in LANES:
                 queue = self._lanes[lane]
-                self._lane_counters[lane].dropped += len(queue)
-                left += len(queue)
+                per_lane[lane] += len(queue)
                 queue.clear()
+            for lane in LANES:
+                counters = self._lane_counters[lane]
+                counters.dropped += per_lane[lane]
+                counters.shutdown_dropped += per_lane[lane]
+            totals = {
+                lane: {
+                    "shutdown_dropped": self._lane_counters[lane].shutdown_dropped,
+                    "enqueued": self._lane_counters[lane].enqueued,
+                    "written": self._lane_counters[lane].written,
+                    "dropped": self._lane_counters[lane].dropped,
+                    "write_failed": self._lane_counters[lane].write_failed,
+                }
+                for lane in LANES
+            }
+        left = sum(per_lane.values())
+        line = {"shutdown_dropped_now": left, "lanes": totals}
+        if left:
+            logger.warning("app_log_queue_shutdown %s", json.dumps(line, sort_keys=True))
+        else:
+            logger.info("app_log_queue_shutdown %s", json.dumps(line, sort_keys=True))
         return left
 
+    def flush(self, deadline_seconds: float = SHUTDOWN_FLUSH_SECONDS) -> int:
+        """Drains both lanes under a deadline that bounds the whole call:
+        the writes run in a helper thread and this thread waits at most
+        deadline_seconds. What is left (queued or in flight) is counted as
+        dropped and shutdown_dropped. Returns the number of rows left."""
+        end = time.monotonic() + deadline_seconds
+        drainer = threading.Thread(
+            target=self._drain_until, args=(end,), name="app-log-flush", daemon=True
+        )
+        drainer.start()
+        drainer.join(timeout=max(0.0, end - time.monotonic()))
+        return self._sweep_at_shutdown()
+
     def stop(self, deadline_seconds: float = SHUTDOWN_FLUSH_SECONDS) -> int:
+        """Closes open windows, stops the threads and flushes, all within
+        deadline_seconds. Returns the number of rows counted as dropped."""
+        end = time.monotonic() + deadline_seconds
+        self.tick(force=True)
         self._stopping = True
+        self._stop_event.set()
         self._wake.set()
         thread = self._thread
         if thread is not None and thread is not threading.current_thread():
-            thread.join(timeout=deadline_seconds)
-        left = self.flush(deadline_seconds)
-        return left
+            # The writer returns between rows once it sees _stopping; a write
+            # that is stuck keeps it here until the deadline.
+            thread.join(timeout=max(0.0, end - time.monotonic()))
+        return self.flush(max(0.0, end - time.monotonic()))
 
     # -- summaries ----------------------------------------------------------
 
@@ -435,6 +570,7 @@ class AppLogQueue:
         with self._lock:
             for queue in self._lanes.values():
                 queue.clear()
+            self._in_flight.clear()
             self._lane_counters = {lane: _LaneCounters() for lane in LANES}
             self._type_counts = {name: 0 for name in COUNTED_EVENT_TYPES}
             self._sources = _SourceWindow()
@@ -442,6 +578,7 @@ class AppLogQueue:
             self._last_summary_window = -1
             self._summary_dirty = False
             self._stopping = False
+            self._stop_event.clear()
 
 
 _default_queue: AppLogQueue | None = None
@@ -466,6 +603,25 @@ LOG_POOL_SIZE = 1
 LOG_MAX_OVERFLOW = 0
 LOG_POOL_TIMEOUT_SECONDS = 1
 LOG_CONNECT_TIMEOUT_SECONDS = 5
+# Every statement on the writer's connection ends after this long (set on
+# each new connection, see log_engine), and TCP keepalives notice a dead
+# peer, so one write cannot hold the writer forever.
+LOG_STATEMENT_TIMEOUT_MS = 5000
+LOG_KEEPALIVES_IDLE_SECONDS = 10
+LOG_KEEPALIVES_INTERVAL_SECONDS = 5
+LOG_KEEPALIVES_COUNT = 3
+
+
+def log_connect_args(url: str) -> dict[str, Any]:
+    if not url.startswith("postgresql"):
+        return {}
+    return {
+        "connect_timeout": LOG_CONNECT_TIMEOUT_SECONDS,
+        "keepalives": 1,
+        "keepalives_idle": LOG_KEEPALIVES_IDLE_SECONDS,
+        "keepalives_interval": LOG_KEEPALIVES_INTERVAL_SECONDS,
+        "keepalives_count": LOG_KEEPALIVES_COUNT,
+    }
 
 _log_engine = None
 
@@ -478,7 +634,7 @@ def log_engine():
         from app.settings import settings
 
         url = settings.DATABASE_URL
-        connect_args = {"connect_timeout": LOG_CONNECT_TIMEOUT_SECONDS} if url.startswith("postgresql") else {}
+        connect_args = log_connect_args(url)
         _log_engine = create_engine(
             url,
             future=True,
@@ -487,7 +643,20 @@ def log_engine():
             pool_timeout=LOG_POOL_TIMEOUT_SECONDS,
             connect_args=connect_args,
         )
+        if url.startswith("postgresql"):
+            from sqlalchemy import event
+
+            event.listen(_log_engine, "connect", _set_statement_timeout)
     return _log_engine
+
+
+def _set_statement_timeout(dbapi_connection, _record) -> None:
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute(f"SET statement_timeout = {int(LOG_STATEMENT_TIMEOUT_MS)}")
+    finally:
+        cursor.close()
+    dbapi_connection.commit()
 
 
 def _log_session_factory() -> Callable[[], Any]:

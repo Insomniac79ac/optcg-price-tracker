@@ -3502,6 +3502,7 @@ class LogQueueLaneOut(BaseModel):
     dropped: int
     written: int
     write_failed: int
+    shutdown_dropped: int = 0
     depth: int
     capacity: int
 

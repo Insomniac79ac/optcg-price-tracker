@@ -269,7 +269,10 @@ class BlockedRequestCounts:
     """Blocked-request counters per group. Never dropped and never reset by
     log queue pressure. Once per SUMMARY_WINDOW_SECONDS, for each group
     that blocked requests in the window just ended, one rate_limit_summary
-    row goes to the audit lane of the application log queue."""
+    row (with the window's start time) goes to the audit lane of the
+    application log queue. The window is closed by the next block, by the
+    log queue's ticker once the window has ended (close_window(False)), or
+    at shutdown (close_window(True)), whichever comes first."""
 
     SUMMARY_WINDOW_SECONDS = 60
     MAX_DISTINCT = 1000
@@ -306,9 +309,24 @@ class BlockedRequestCounts:
                 self._window_capped[group] = True
         if summaries:
             _emit_rate_limit_summaries(summaries)
+        get_queue().ensure_writer()
+
+    def close_window(self, force: bool = False) -> list[dict]:
+        """Writes the summary of the open window once it has ended (or now,
+        with force). Called by the log queue's ticker and at shutdown, so
+        the last window of a burst does not wait for a later block."""
+        window_index = int(self._clock() // self.SUMMARY_WINDOW_SECONDS)
+        with self._lock:
+            if self._window_index < 0 or (not force and window_index == self._window_index):
+                return []
+            summaries = self._close_window_locked()
+        if summaries:
+            _emit_rate_limit_summaries(summaries)
+        return summaries
 
     def _close_window_locked(self) -> list[dict]:
         out = []
+        window_start = self._window_index * self.SUMMARY_WINDOW_SECONDS
         for group in ALL_GROUPS:
             blocked = self._window_blocked[group]
             if not blocked:
@@ -318,6 +336,7 @@ class BlockedRequestCounts:
             out.append(
                 {
                     "group": group,
+                    "window_start": int(window_start),
                     "blocked_requests": blocked,
                     "distinct_sources": "1000+" if self._window_capped[group] else len(keys),
                     "top_sources": [{"source": k, "count": c} for k, c in top],
@@ -365,6 +384,7 @@ def _emit_rate_limit_summaries(summaries: list[dict]) -> None:
 _limiter = RateLimiter()
 _blocked = BlockedRequestCounts()
 get_queue().add_snapshot_source(_blocked.snapshot)
+get_queue().add_window_closer(_blocked.close_window)
 
 
 # The shared unverified key is logged at most once per this many seconds.

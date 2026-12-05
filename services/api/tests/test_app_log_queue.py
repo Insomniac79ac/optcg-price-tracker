@@ -293,23 +293,204 @@ def test_log_engine_is_separate_and_small():
     assert engine.url.render_as_string(hide_password=False) == db.engine.url.render_as_string(hide_password=False)
 
 
+class SlowFactory:
+    """A session factory whose commit takes `seconds`, then succeeds."""
+
+    def __init__(self, seconds: float) -> None:
+        self.seconds = seconds
+        self.calls = 0
+
+    def __call__(self):
+        factory = self
+
+        class _Session:
+            def add(self, _row):
+                pass
+
+            def commit(self):
+                factory.calls += 1
+                time.sleep(factory.seconds)
+
+            def close(self):
+                pass
+
+        return _Session()
+
+
+def _balanced(lane: dict) -> bool:
+    return lane["enqueued"] == lane["written"] + lane["dropped"] + lane["write_failed"] + lane["depth"]
+
+
+def _wait_for(predicate, seconds: float) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return predicate()
+
+
 def test_shutdown_flush_has_a_deadline():
     blocker = BlockingFactory()
     queue = AppLogQueue(session_factory=blocker, start_writer=False)
     for _ in range(5):
         queue.enqueue(entry("slow_request"))
     t0 = time.perf_counter()
-    blocker_thread = threading.Timer(3.0, blocker.release.set)
-    blocker_thread.start()
     try:
         left = queue.flush(0.2)
+        elapsed = time.perf_counter() - t0
+        general = queue.snapshot()["lanes"]["general"]
     finally:
         blocker.release.set()
-        blocker_thread.cancel()
-    # One write was in flight when the deadline passed; the rest are dropped.
-    assert time.perf_counter() - t0 < 5
-    assert left >= 0
-    assert queue.snapshot()["lanes"]["general"]["depth"] == 0
+    # The first write never finished inside the deadline; all five rows are
+    # counted as dropped at shutdown, and the call kept to its deadline.
+    assert elapsed < 0.7
+    assert left == 5
+    assert general["shutdown_dropped"] == 5
+    assert general["dropped"] == 5
+    assert general["written"] == 0
+    assert general["depth"] == 0
+    assert _balanced(general)
+    # The stuck write finishing later does not count the row a second time.
+    assert _wait_for(lambda: blocker.calls == 1, 1.0)
+    time.sleep(0.1)
+    after = queue.snapshot()["lanes"]["general"]
+    assert after["written"] == 0
+    assert after["shutdown_dropped"] == 5
+    assert _balanced(after)
+
+
+def test_stop_keeps_deadline_and_counts_rows_the_writer_took(caplog):
+    slow = SlowFactory(1.0)
+    queue = AppLogQueue(session_factory=slow, start_writer=True, tick_seconds=60)
+    queue.synchronous_for_tests = False
+    for _ in range(10):
+        queue.enqueue(entry("slow_request"))
+    assert _wait_for(lambda: slow.calls >= 1, 2.0)
+    caplog.set_level("INFO", logger="app.services.app_log_queue")
+    t0 = time.perf_counter()
+    left = queue.stop(2.0)
+    elapsed = time.perf_counter() - t0
+    general = queue.snapshot()["lanes"]["general"]
+    assert elapsed < 2.5
+    assert general["enqueued"] == 10
+    assert general["depth"] == 0
+    assert general["written"] >= 1
+    assert general["shutdown_dropped"] == left
+    assert general["written"] + general["shutdown_dropped"] == 10
+    assert _balanced(general)
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("app_log_queue_shutdown ")]
+    assert len(lines) == 1
+    payload = json.loads(lines[0].split(" ", 1)[1])
+    assert payload["shutdown_dropped_now"] == left
+    assert payload["lanes"]["general"]["shutdown_dropped"] == left
+    assert all(isinstance(v, int) for lane in payload["lanes"].values() for v in lane.values())
+
+
+def test_rate_limit_window_closes_without_a_later_block(db_session):
+    from app.core import rate_limit as rl
+
+    now = [61.0]
+    counts = rl.BlockedRequestCounts(clock=lambda: now[0])
+    for i in range(100):
+        counts.record("public_read", f"ip:{i % 7}")
+    assert counts.close_window(False) == []
+    assert db_session.query(AppLogEvent).filter_by(event_type="rate_limit_summary").count() == 0
+    now[0] = 61.0 + 29 * 60
+    summaries = counts.close_window(False)
+    assert len(summaries) == 1
+    rows = db_session.query(AppLogEvent).filter_by(event_type="rate_limit_summary").all()
+    assert len(rows) == 1
+    assert rows[0].context_json["window_start"] == 60
+    assert rows[0].context_json["blocked_requests"] == 100
+    assert rows[0].context_json["distinct_sources"] == 7
+    # Closing again writes nothing more.
+    assert counts.close_window(False) == []
+    assert db_session.query(AppLogEvent).filter_by(event_type="rate_limit_summary").count() == 1
+
+
+def test_ticker_and_stop_close_the_rate_limit_window(monkeypatch):
+    from app.core import rate_limit as rl
+
+    emitted: list[dict] = []
+    monkeypatch.setattr(rl, "_emit_rate_limit_summaries", lambda summaries: emitted.extend(summaries))
+    now = [120.0]
+    counts = rl.BlockedRequestCounts(clock=lambda: now[0])
+    queue = AppLogQueue(session_factory=None, start_writer=True, tick_seconds=0.05)
+    queue.synchronous_for_tests = False
+    queue.add_window_closer(counts.close_window)
+    try:
+        counts.record("admin", "k1")
+        queue.ensure_writer()
+        time.sleep(0.2)
+        assert emitted == []
+        now[0] = 185.0
+        assert _wait_for(lambda: len(emitted) == 1, 2.0)
+        assert emitted[0]["window_start"] == 120
+        assert emitted[0]["blocked_requests"] == 1
+        # A block in the current window is written at stop, not lost.
+        counts.record("admin", "k2")
+        queue.stop(0.5)
+        assert len(emitted) == 2
+        assert emitted[1]["window_start"] == 180
+    finally:
+        queue.stop(0.1)
+
+
+def test_summary_logger_line_while_a_write_is_stuck(caplog):
+    blocker = BlockingFactory()
+    queue = AppLogQueue(session_factory=blocker, start_writer=True, tick_seconds=0.05)
+    queue.synchronous_for_tests = False
+    caplog.set_level("WARNING", logger="app.services.app_log_queue")
+    try:
+        queue.enqueue(entry("slow_request"))
+        assert _wait_for(lambda: blocker.calls == 1, 2.0)
+        for _ in range(GENERAL_CAPACITY + 100):
+            queue.enqueue(entry("slow_request"))
+
+        def summary_lines():
+            return [r.getMessage() for r in caplog.records if r.getMessage().startswith("app_log_queue_summary ")]
+
+        assert _wait_for(lambda: len(summary_lines()) >= 1, 2.0)
+        assert blocker.calls == 1
+        payload = json.loads(summary_lines()[0].split(" ", 1)[1])
+        assert payload["lanes"]["general"]["dropped"] == 100
+        assert all(isinstance(v, int) for v in payload["lanes"]["general"].values())
+    finally:
+        blocker.release.set()
+        queue.stop(0.5)
+
+
+def test_log_engine_bounds_each_write():
+    args = alq.log_connect_args("postgresql+psycopg://u:p@h:5432/d")
+    assert args["connect_timeout"] == alq.LOG_CONNECT_TIMEOUT_SECONDS
+    assert args["keepalives"] == 1
+    assert args["keepalives_idle"] == 10
+    assert args["keepalives_interval"] == 5
+    assert args["keepalives_count"] == 3
+    assert alq.log_connect_args("sqlite:///:memory:") == {}
+
+    executed: list[str] = []
+
+    class _Cursor:
+        def execute(self, sql):
+            executed.append(sql)
+
+        def close(self):
+            pass
+
+    class _Conn:
+        committed = False
+
+        def cursor(self):
+            return _Cursor()
+
+        def commit(self):
+            _Conn.committed = True
+
+    alq._set_statement_timeout(_Conn(), None)
+    assert executed == ["SET statement_timeout = 5000"]
+    assert _Conn.committed
 
 
 def test_summary_row_on_drops(db_session, factory):
