@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "mission": "Diagnostic lint and one role-attribute diagnostic (owner t976u and t1034u, content-pipeline decisions L881 and L918). scripts/ops/diagnostic.py also refuses statements that name pg_authid, pg_shadow, pg_user_mapping*, user_mapping*, pg_stat_activity, pg_stat_get_activity, pg_stat_get_backend_activity, pg_stat_statements*, pg_subscription*, pg_largeobject*, pg_file_settings, pg_hba_file_rules, pg_ident_file_mappings, pg_settings or rolpassword, because db-diagnostic results land in public Actions logs and artifacts; pg_roles stays readable. It also refuses a double-quoted identifier that holds a single quote, checked before literals are blanked. It also refuses dollar-quote tags that hold non-ASCII characters. New diagnostic runbook-role-attributes: one SELECT returning the boolean is_superuser for the role the read-only session connects as, no role name. Tests for all of these. No workflow edit (typed diagnostic name since #300), no schema change, no row written, no source request, no collector upload.",
+  "mission": "Diagnostic lint and one role-attribute diagnostic (owner t976u, t1034u and t1068u, content-pipeline decisions L881, L918 and L970). scripts/ops/diagnostic.py also refuses statements that name pg_authid, pg_shadow, pg_user_mapping*, user_mapping*, pg_stat_activity, pg_stat_get_activity, pg_stat_get_backend_activity, pg_stat_statements*, pg_subscription*, pg_largeobject*, pg_file_settings, pg_hba_file_rules, pg_ident_file_mappings, pg_settings or rolpassword, because db-diagnostic results land in public Actions logs and artifacts; pg_roles stays readable. It also refuses a double-quoted identifier that holds a single quote, checked before literals are blanked. It also refuses dollar-quote tags that hold non-ASCII characters. New diagnostic runbook-role-attributes: one SELECT returning the boolean is_superuser for the role the read-only session connects as, no role name. Tests for all of these. No workflow edit (typed diagnostic name since #300), no schema change, no row written, no source request, no collector upload.",
   "target": "staging",
   "classification": "RED",
   "red_decisions": {
@@ -18,7 +18,7 @@
     "yuyu_sale_policy": false
   },
   "owner_approvals": {
-    "security_or_secrets_policy": "https://github.com/Insomniac79ac/content-pipeline/blob/670dab2d0009e97e7bda0136d5a177af6ce2a43f/ops/decisions.md#L881"
+    "security_or_secrets_policy": "https://github.com/Insomniac79ac/content-pipeline/blob/fe4817a60c2a6fe67cfae493afe1b4faf6959f51/ops/decisions.md#L881,https://github.com/Insomniac79ac/content-pipeline/blob/fe4817a60c2a6fe67cfae493afe1b4faf6959f51/ops/decisions.md#L918,https://github.com/Insomniac79ac/content-pipeline/blob/fe4817a60c2a6fe67cfae493afe1b4faf6959f51/ops/decisions.md#L970"
   },
   "impacts": [
     {
