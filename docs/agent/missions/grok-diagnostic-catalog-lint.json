@@ -79,5 +79,5 @@
       "observation_window": "The first ops-readonly db-diagnostic runbook-role-attributes run after merge (one dispatch, result reported as true or false only)."
     }
   },
-  "diff_sha256": "8e8dfd969fb36b8b3c4e307e0d39186fb3f629eff6420efb35469aef1f699600"
+  "diff_sha256": "d6f780946b01b0059886f2471e28b9f2d2471b2584744106fade292f5f39cccb"
 }
