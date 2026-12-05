@@ -90,6 +90,24 @@ class LiteralForms(unittest.TestCase):
             with self.subTest(sql=sql):
                 self.assertIsNotNone(refused(sql))
 
+    def test_dollar_tag_with_non_ascii_characters_refused(self):
+        # The tag may hold any non-ASCII character; a quote inside must not hide the text after it.
+        for tag in ["\u20ac", "\U0001F600", "a\u20ac", "\u20acb", "\u00e9", "a1\u4e2d", "_\u20ac_"]:
+            for sql in [f"select {tag.join('$$')}x{tag.join('$$')}", f"select ${tag}$'${tag}$ as a, 1 from prints"]:
+                with self.subTest(sql=sql):
+                    self.assertIn("dollar-quoted", refused(sql) or "")
+
+    def test_non_ascii_dollar_tag_cannot_hide_a_name(self):
+        for tail in ["rolpassword from pg_authid where 'x'='x'", "email from users where 'x'='x'",
+                     "pg_terminate_backend(1) from prints where 'x'='x'"]:
+            for tag in ["\u20ac", "\U0001F600", "a\u20ac"]:
+                with self.subTest(tag=tag, tail=tail):
+                    self.assertIsNotNone(refused(f"select ${tag}$'${tag}$ as a, {tail}"))
+
+    def test_dollar_sign_in_ordinary_text_is_not_refused(self):
+        self.assertIsNone(refused("select 1 where 'a$b' <> 'c' and name = '$5'"))
+        self.assertIsNone(refused("select 1 as \"a$b\" from prints"))
+
     def test_plain_literal_e_is_not_refused(self):
         # snkrdunk-coverage-gap-*.sql uses the literal 'e'; the E'' check matches only at a token start.
         self.assertIsNone(refused("select 1 where 'x' <> 'e'"))

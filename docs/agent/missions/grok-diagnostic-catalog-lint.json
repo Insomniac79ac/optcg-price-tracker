@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "mission": "Diagnostic lint and one role-attribute diagnostic (owner t976u and t1034u, content-pipeline decisions L881 and L918). scripts/ops/diagnostic.py also refuses statements that name pg_authid, pg_shadow, pg_user_mapping*, user_mapping*, pg_stat_activity, pg_stat_get_activity, pg_stat_get_backend_activity, pg_stat_statements*, pg_subscription*, pg_largeobject*, pg_file_settings, pg_hba_file_rules, pg_ident_file_mappings, pg_settings or rolpassword, because db-diagnostic results land in public Actions logs and artifacts; pg_roles stays readable. It also refuses a double-quoted identifier that holds a single quote, checked before literals are blanked. New diagnostic runbook-role-attributes: one SELECT returning the boolean is_superuser for the role the read-only session connects as, no role name. Tests for all of these. No workflow edit (typed diagnostic name since #300), no schema change, no row written, no source request, no collector upload.",
+  "mission": "Diagnostic lint and one role-attribute diagnostic (owner t976u and t1034u, content-pipeline decisions L881 and L918). scripts/ops/diagnostic.py also refuses statements that name pg_authid, pg_shadow, pg_user_mapping*, user_mapping*, pg_stat_activity, pg_stat_get_activity, pg_stat_get_backend_activity, pg_stat_statements*, pg_subscription*, pg_largeobject*, pg_file_settings, pg_hba_file_rules, pg_ident_file_mappings, pg_settings or rolpassword, because db-diagnostic results land in public Actions logs and artifacts; pg_roles stays readable. It also refuses a double-quoted identifier that holds a single quote, checked before literals are blanked. It also refuses dollar-quote tags that hold non-ASCII characters. New diagnostic runbook-role-attributes: one SELECT returning the boolean is_superuser for the role the read-only session connects as, no role name. Tests for all of these. No workflow edit (typed diagnostic name since #300), no schema change, no row written, no source request, no collector upload.",
   "target": "staging",
   "classification": "RED",
   "red_decisions": {
@@ -29,7 +29,7 @@
       "effects": [
         "application"
       ],
-      "reason": "Lint: one more refused-name pattern (SYSTEM_CATALOG) checked after the existing user-data check, and a quoted-identifier check before literal blanking; every shipped diagnostic still parses (glob test). New read-only diagnostic file with one statement over pg_roles for current_user, selecting rolsuper only."
+      "reason": "Lint: one more refused-name pattern (SYSTEM_CATALOG) checked after the existing user-data check, a quoted-identifier check before literal blanking, and a dollar-quote tag check that covers non-ASCII tag characters; every shipped diagnostic still parses (glob test). New read-only diagnostic file with one statement over pg_roles for current_user, selecting rolsuper only."
     },
     {
       "files": [
@@ -38,7 +38,7 @@
       "effects": [
         "tests"
       ],
-      "reason": "Refused cases for each new name (schema-qualified, quoted, upper case) and for a single quote inside a quoted identifier; allowed cases (pg_roles attribute, name inside a literal, longer identifier, ordinary quoted identifiers, quotes inside literals), and the new diagnostic's single boolean column with no role name in its select list."
+      "reason": "Refused cases for each new name (schema-qualified, quoted, upper case) and for a single quote inside a quoted identifier; allowed cases (pg_roles attribute, name inside a literal, longer identifier, ordinary quoted identifiers, quotes inside literals), refused dollar-quote tags with non-ASCII characters, and the new diagnostic's single boolean column with no role name in its select list."
     }
   ],
   "safeguards": {

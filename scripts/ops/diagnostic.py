@@ -38,7 +38,8 @@ FORBIDDEN = re.compile(
     r"|\bto_reg\w+\"?\s*\(", re.I)
 # Literal forms the '...' stripper below misreads (SEC-001 R13). Checked on the comment-stripped
 # text before literals are blanked. E'' only at a token start, so the plain literal 'e' passes.
-LITERAL_FORMS = re.compile(r"(?<![\w'])[eE]'|\b[uU]&['\"]|\$\w*\$|/\*")
+# A dollar tag may hold any non-ASCII character, as the server allows, not only \w.
+LITERAL_FORMS = re.compile(r"(?<![\w'])[eE]'|\b[uU]&['\"]|\$[\w\u0080-\U0010ffff]*\$|/\*")
 # Results land in public Actions logs and artifacts: a diagnostic may not name a user-data table
 # or a credential column (SEC-001 R13). A lint, not a control; the database role is the control.
 # app_log_events stays readable for counts and sizes, never its free-text columns.
