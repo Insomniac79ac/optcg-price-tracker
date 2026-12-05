@@ -67,7 +67,8 @@ class Refusals(unittest.TestCase):
         return am.run(self.out, **kwargs)
 
     def test_only_the_allowlisted_pair(self):
-        self.assertEqual(am.ALLOWED, {REV: PARENT, "cb7419af37e9": REV, "7d2f9b4e1a63": "cb7419af37e9", "e216c1c45131": "7d2f9b4e1a63"})
+        self.assertEqual(am.ALLOWED, {REV: PARENT, "cb7419af37e9": REV, "7d2f9b4e1a63": "cb7419af37e9", "e216c1c45131": "7d2f9b4e1a63",
+                          "b7c3e5a91d42": "e216c1c45131"})
         am.check_pair(REV, PARENT)
         for revision, parent, why in ((PARENT, "", "not allowlisted"), ("", PARENT, "not allowlisted"),
                                       ("001d92ba8eba", PARENT, "not allowlisted"),
@@ -75,6 +76,18 @@ class Refusals(unittest.TestCase):
                                       (REV, "7a52e9b48e8b", "applies only on parent"), (REV, REV, "applies only")):
             with self.subTest(revision=revision, parent=parent), self.assertRaisesRegex(common.Refused, why):
                 self.run_am(revision=revision, parent=parent)
+
+    def test_card_type_revision_plan_renders_the_one_row_check_and_its_lock(self):
+        script = am.script_directory()
+        am.check_pair("b7c3e5a91d42", "e216c1c45131")
+        sql, sha = am.sql_plan(script, "b7c3e5a91d42", "e216c1c45131")
+        self.assertEqual(am.sql_plan(script, "b7c3e5a91d42", "e216c1c45131")[1], sha)
+        self.assertIn("UPDATE canonical_cards SET card_type = 'Character'", sql)
+        self.assertIn("expected exactly 1", sql)
+        existing, new = am.locks(sql)
+        self.assertEqual(existing, {"alembic_version": ["ROW EXCLUSIVE"], "canonical_cards": ["ROW EXCLUSIVE"]})
+        self.assertEqual(new, [])
+        self.assertEqual(am.lock_budget(existing)["access_exclusive_until_commit"], [])
 
     def test_checkout_must_carry_the_migration_as_only_head(self):
         with tempfile.TemporaryDirectory() as tmp:
