@@ -358,7 +358,7 @@ def test_5_12_a_concurrent_update_to_a_row_the_apply_updates_gives_a_receipt(db)
     assert _fingerprint(db)["counts"] == before_counts
 
 
-def test_c2_a_conflicting_row_committed_during_the_apply_gives_a_unique_violation_receipt(db):
+def test_receipt_a_conflicting_row_committed_during_the_apply_gives_a_unique_violation_receipt(db):
     """A canonical card another session commits after the snapshot, with a code
     the apply is about to create: unique_violation, nothing written."""
     before_counts = _fingerprint(db)["counts"]
@@ -388,7 +388,7 @@ class _DriverError(Exception):
 
 
 @pytest.mark.parametrize("sqlstate", sorted(A.DATABASE_ERROR_REASONS))
-def test_c2_each_named_sqlstate_gives_its_own_receipt_and_no_retry(db, sqlstate):
+def test_receipt_each_named_sqlstate_gives_its_own_receipt_and_no_retry(db, sqlstate):
     """40001, 23505 and 40P01 (and the two importer timeouts) each roll back
     with their own rollback_reason; the driver's message is not echoed."""
     before = _fingerprint(db)
@@ -407,13 +407,13 @@ def test_c2_each_named_sqlstate_gives_its_own_receipt_and_no_retry(db, sqlstate)
     assert _fingerprint(db) == before
 
 
-def test_c2_the_three_named_sqlstates_have_distinct_reasons():
+def test_receipt_the_three_named_sqlstates_have_distinct_reasons():
     reasons = {A.DATABASE_ERROR_REASONS[code] for code in ("40001", "23505", "40P01")}
     assert reasons == {"serialization_failure", "unique_violation", "deadlock"}
     assert len(set(A.DATABASE_ERROR_REASONS.values())) == len(A.DATABASE_ERROR_REASONS)
 
 
-def test_c2_an_unnamed_database_error_still_propagates(db):
+def test_receipt_an_unnamed_database_error_still_propagates(db):
     before = _fingerprint(db)
 
     def raise_it(_applier):
