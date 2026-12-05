@@ -38,7 +38,8 @@ FORBIDDEN = re.compile(
     r"|\bto_reg\w+\"?\s*\(", re.I)
 # Literal forms the '...' stripper below misreads (SEC-001 R13). Checked on the comment-stripped
 # text before literals are blanked. E'' only at a token start, so the plain literal 'e' passes.
-LITERAL_FORMS = re.compile(r"(?<![\w'])[eE]'|\b[uU]&['\"]|\$\w*\$|/\*")
+# A dollar tag may hold any non-ASCII character, as the server allows, not only \w.
+LITERAL_FORMS = re.compile(r"(?<![\w'])[eE]'|\b[uU]&['\"]|\$[\w\u0080-\U0010ffff]*\$|/\*")
 # Results land in public Actions logs and artifacts: a diagnostic may not name a user-data table
 # or a credential column (SEC-001 R13). A lint, not a control; the database role is the control.
 # app_log_events stays readable for counts and sizes, never its free-text columns.
@@ -51,6 +52,13 @@ SENSITIVE = re.compile(
     r"|email|password|password_hash|secret|token|access_token|refresh_token|google_sub|pgpassword"
     r"|context_json|traceback)\b", re.I)
 APP_LOG_TEXT = re.compile(r"\bmessage\b", re.I)
+# System catalogs and views that hold role credentials, user mappings or other sessions' query text
+# never go into a public result either. pg_roles stays readable (its password column is masked) and
+# its password column name is refused anyway.
+SYSTEM_CATALOG = re.compile(
+    r"\b(pg_authid|pg_shadow|pg_user_mapping\w*|user_mapping\w*|pg_stat_activity|pg_stat_statements\w*"
+    r"|pg_stat_get_activity|pg_stat_get_backend_activity|pg_subscription\w*|pg_largeobject\w*"
+    r"|pg_file_settings|pg_hba_file_rules|pg_ident_file_mappings|pg_settings|rolpassword)\b", re.I)
 # Optional bounded input (SEC-001 R13): a statement declares it with this placeholder, and the
 # value is bound as a SQL parameter (an int array), never formatted into the SQL text.
 PRINT_IDS = "%(print_ids)s"
@@ -72,6 +80,31 @@ def _strip_comments(sql):
     return re.sub(r"--[^\n]*", "", sql)
 
 
+def _quoted_identifier_with_quote(sql):
+    """The first double-quoted identifier that holds a single quote, or None.
+
+    Keeps literal blanking unambiguous: identifiers stay plain. Walks the text once, honouring
+    '' and \"\" escapes."""
+    i, n = 0, len(sql)
+    while i < n:
+        c = sql[i]
+        if c in "'\"":
+            j = i + 1
+            while j < n:
+                if sql[j] == c:
+                    if j + 1 < n and sql[j + 1] == c:
+                        j += 2
+                        continue
+                    break
+                j += 1
+            if c == '"' and "'" in sql[i + 1:j]:
+                return sql[i:j + 1]
+            i = j + 1
+        else:
+            i += 1
+    return None
+
+
 def parse(text, expand=None):
     """{name: sql} or Refused. Validation runs on the file text, before expansion."""
     statements = dict(re.findall(r"^-- ([a-z0-9_]+)\n(.*?);\s*$", text, re.M | re.S))
@@ -87,6 +120,9 @@ def parse(text, expand=None):
         form = LITERAL_FORMS.search(body)
         if form:
             raise common.Refused(f"{name}: escape, Unicode or dollar-quoted literal or block comment {form.group(0)!r}")
+        quoted = _quoted_identifier_with_quote(body)
+        if quoted:
+            raise common.Refused(f"{name}: a quoted identifier may not hold a single quote")
         blanked = re.sub(r"'[^']*'", "''", body)
         hit = FORBIDDEN.search(blanked)
         if hit:
@@ -95,6 +131,9 @@ def parse(text, expand=None):
         if hit or (re.search(r"\bapp_log_events\b", blanked, re.I) and APP_LOG_TEXT.search(blanked)):
             word = hit.group(0) if hit else "message"
             raise common.Refused(f"{name}: names a user-data table or credential column {word!r}")
+        hit = SYSTEM_CATALOG.search(blanked)
+        if hit:
+            raise common.Refused(f"{name}: names a role, user mapping or session catalog {hit.group(0)!r}")
         if "%" in body.replace(PRINT_IDS, "") and PRINT_IDS in body:
             raise common.Refused(f"{name}: a statement with {PRINT_IDS} may not use another %")
         for key in re.findall(r"\{\{(\w+)\}\}", body):
