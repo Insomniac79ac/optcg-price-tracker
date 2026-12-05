@@ -92,5 +92,5 @@
       "observation_window": "Delivery verify on the merge commit. Then the next owner-approved catalogue-import apply reports pre = post on all three untouched tables while a collector writes prices inside its window."
     }
   },
-  "diff_sha256": "PENDING"
+  "diff_sha256": "d86c31c71716423926f21b895ab19bceb902ebb787bd334e5cb9322f1f3395e7"
 }
