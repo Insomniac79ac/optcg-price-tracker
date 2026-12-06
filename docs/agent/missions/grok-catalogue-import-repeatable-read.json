@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "mission": "Catalogue import apply at REPEATABLE READ (owner t1058u, content-pipeline ops/decisions.md: plan A, REPEATABLE READ on the apply session, exact counts kept, plus an assertion that refuses an apply at any other isolation level; CEO AMBER build ruling 5 Dec 13:32 MYT). The apply engine is created with isolation_level REPEATABLE READ, so the planner, the pinning checks, the pre counts, the writes and the post counts read one snapshot: commits by other sessions (collectors writing price_observations, the daily market index snapshot, mapping writers) no longer move the untouched-table counts, while the import's own writes still do. The untouched-table comparison stays exact. Before the pre count the applier reads the transaction's isolation level in the same transaction and refuses anything other than repeatable read (apply_isolation_not_repeatable_read); it reads the snapshot at the pre and the post count and refuses if they differ (apply_snapshot_changed). The import lock is taken at session level in its own short step before the apply transaction's first statement, so a second run is refused (import_run_in_progress, with a receipt) before it plans; the transaction-scoped lock stays as before. SQLSTATE 40001, 23505 and 40P01 raised inside the apply roll back with their own rollback_reason (serialization_failure, unique_violation, deadlock), as do the two importer timeouts (lock_timeout, statement_timeout); no retry inside the process. Import sessions set statement_timeout 5 min and lock_timeout 30 s. The dry run is unchanged (read-only session at the server default level). changed_runtime_inputs is empty for both collectors, so this is not a collector release; only the API rebuilds. Merging writes no data.",
+  "classification": "AMBER",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "services/api/app/services/canonical_import_apply.py"
+      ],
+      "effects": [
+        "bulk_data"
+      ],
+      "reason": "importer_engine (REPEATABLE READ when applying, statement and lock timeouts on PostgreSQL), held_import_lock and import_session (session-level import lock before the apply transaction starts), the isolation check and the one-snapshot check around the pre and post counts, and named rollback receipts for SQLSTATE 40001, 23505, 40P01, 55P03 and 57014. The untouched-table comparison is unchanged and exact."
+    },
+    {
+      "files": [
+        "services/api/app/import_frozen_bandai_to_canonical_staging.py",
+        "services/api/app/apply_canonical_print_import.py"
+      ],
+      "effects": [
+        "bulk_data"
+      ],
+      "reason": "Both import commands build their engine with importer_engine and open the shared planner and applier session with import_session; a run refused at the lock prints a JSON receipt and exits failed. The dry run keeps a plain read-only Session on the engine."
+    },
+    {
+      "files": [
+        "services/api/tests/test_canonical_import_repeatable_read_postgres.py",
+        "services/api/tests/test_canonical_import_apply_postgres.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Plan tests 1 to 6 and review tests 7 to 14 against real PostgreSQL, with every concurrent write committed from a second connection inside the apply window. The shared PostgreSQL harness now applies on the importer's own apply engine."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "staging API service (rebuild on merge)",
+        "staging Postgres catalogue tables, only through later owner-approved ops-write catalogue-import runs"
+      ],
+      "routes": [
+        "None."
+      ],
+      "dependencies": [
+        "staging at 79741b08 or later",
+        "no other DATA delivery running or armed (one at a time); no ops-write run in progress when it is marked Ready"
+      ],
+      "deployment_impact": "API rebuild only. changed_runtime_inputs for snkrdunk and yuyutei: empty (import-graph), so no collector is released. No migration, no new variable or secret. Merging changes no data.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 30
+    },
+    "recovery": {
+      "artifact": "79741b0886431399b336625a40b9db42a6057b15",
+      "procedure": "Native revert PR with its own mission file; the import returns to per-statement snapshots. No data to restore from this merge.",
+      "trigger": "A catalogue-import dry run or apply fails to start, an apply refuses with apply_isolation_not_repeatable_read or apply_snapshot_changed on staging, or an apply's untouched-table counts differ while no import code wrote those tables.",
+      "backup": "Not applicable to this merge. A later apply still refuses without a Railway Postgres backup under 24 hours old.",
+      "validation": [
+        "services/api/tests/test_canonical_import_repeatable_read_postgres.py",
+        "services/api/tests/test_canonical_import_apply_postgres.py",
+        "services/api/tests/test_canonical_staging_import_gate_postgres.py",
+        "services/api/tests/test_canonical_import_apply.py",
+        "services/api/tests/test_staging_import_series_scope.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "services/api/app/services/canonical_import_apply.py",
+        "services/api/app/import_frozen_bandai_to_canonical_staging.py"
+      ],
+      "observation_window": "Delivery verify on the merge commit. Then the next owner-approved catalogue-import apply reports pre = post on all three untouched tables while a collector writes prices inside its window."
+    }
+  },
+  "diff_sha256": "f7dc24f4c90f16ee48f424502de9a2e20005f6cb4a756920f5bb18526a5a0bea"
+}
