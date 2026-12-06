@@ -214,6 +214,13 @@ def _catalogue_import(args, out):
     return catalogue_import.run(out, apply=args.apply, scope=args.scope, expected_sha256=args.expected_sha256)
 
 
+def _readonly_role(args, out):
+    from ops import readonly_role
+    if args.count is not None:
+        raise common.Refused("readonly-role takes no count: --scope is the mode (create, disable, drop)")
+    return readonly_role.run(out, mode=args.scope, apply=args.apply, expected_sha256=args.expected_sha256)
+
+
 # name: (kind, collector_affecting, handler). A write runbook runs only in ops-write.
 RUNBOOKS = {
     "staging-state": ("read", False, _staging_state),
@@ -269,6 +276,9 @@ RUNBOOKS = {
     # Reopen SNKRDUNK artwork refusals the owner confirmed by photo (owner 2026-11-04, plan B):
     # collector-affecting (the collector re-checks every reopened item).
     "snkr-owner-requeue": ("write", True, _snkr_owner_requeue),
+    # The SELECT-only ops role (route B): create, disable or drop with fixed SQL, pre-flight facts
+    # in the dry run, apply locked to the plan SHA-256. No collector reads roles.
+    "readonly-role": ("write", False, _readonly_role),
 }
 
 
@@ -321,6 +331,9 @@ def preflight(args, now=None, read=gh_json):
             raise common.Refused("--print-ids is only for db-diagnostic")
         from ops import diagnostic
         diagnostic.parse_print_ids(print_ids)
+    if args.runbook == "readonly-role":
+        from ops import readonly_role
+        readonly_role.plan_text(args.scope)
     if args.runbook == "catalogue-import":
         from ops import catalogue_import
         catalogue_import.resolve_scope(args.scope, catalogue_import.load_scopes())

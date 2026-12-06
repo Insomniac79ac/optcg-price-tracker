@@ -1,5 +1,5 @@
 name: ops-write
-run-name: ops-write ${{ inputs.runbook }} apply=${{ inputs.apply }} ${{ inputs.scope }}${{ inputs.work_id && format(' work={0}', inputs.work_id) || '' }} ${{ inputs.request_id }}
+run-name: ops-write ${{ inputs.runbook }} apply=${{ inputs.apply }} ${{ inputs.scope }}${{ inputs.work_id && format(' work={0}', inputs.work_id) || '' }}${{ inputs.runbook == 'readonly-role' && inputs.expected_sha256 && format(' plan={0}', inputs.expected_sha256) || '' }} ${{ inputs.request_id }}
 
 # Owner-gated staging write runbooks. The first job waits in the `staging-ops` Environment for
 # the owner's approval (required reviewer) and holds no credential; only then does the runbook
@@ -32,12 +32,13 @@ on:
           - approve-snkr-batch
           - snkr-candidate-refresh
           - snkr-owner-requeue
+          - readonly-role
       apply:
         description: "Write (default: dry run, nothing written)"
         type: boolean
         default: false
       expected_sha256:
-        description: "apply only: approved-list (apply-migration: SQL plan; collector-redeploy, catalogue-import, yuyu-source-probe, snkr-parser-requeue, market-value-freeze-legacy, proposal-refresh, snkr-candidate-refresh, snkr-owner-requeue: plan) SHA-256 from the dry run the owner reviewed"
+        description: "apply only: approved-list (apply-migration: SQL plan; collector-redeploy, catalogue-import, yuyu-source-probe, snkr-parser-requeue, market-value-freeze-legacy, proposal-refresh, snkr-candidate-refresh, snkr-owner-requeue, readonly-role: plan) SHA-256 from the dry run the owner reviewed"
         type: string
         default: ""
       count:
@@ -53,7 +54,7 @@ on:
         type: string
         default: ""
       scope:
-        description: "catalogue-import only: scope name from docs/agent/CATALOGUE_IMPORT_SCOPES.json (e.g. eb-05)"
+        description: "catalogue-import: scope name from docs/agent/CATALOGUE_IMPORT_SCOPES.json (e.g. eb-05); readonly-role: mode create, disable or drop"
         type: string
         default: ""
       work_id:
@@ -160,6 +161,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RAILWAY_TOKEN: ${{ secrets.STAGING_RAILWAY_TOKEN }}
+          # Only readonly-role receives the read role's secrets (to set its password); every other
+          # runbook gets empty values.
+          STAGING_READONLY_PGUSER: ${{ inputs.runbook == 'readonly-role' && secrets.STAGING_READONLY_PGUSER || '' }}
+          STAGING_READONLY_PGPASSWORD: ${{ inputs.runbook == 'readonly-role' && secrets.STAGING_READONLY_PGPASSWORD || '' }}
         run: |
           args=(--out ops-out --workflow ops-write --expected-sha256 "$EXPECTED_SHA256")
           if [ -n "$REVISION" ]; then args+=(--revision "$REVISION"); fi
