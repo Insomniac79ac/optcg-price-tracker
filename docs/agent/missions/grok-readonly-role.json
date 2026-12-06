@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "mission": "SELECT-only ops database role, code only (PR A): a fixed manifest of every table and its class, the readonly-role ops-write runbook (create, disable, drop; dry run with pre-flight facts and plan SHA-256, apply locked to it), the role-proof read runbook, credential selection for ops-readonly runbooks with no fallback (an empty list selects none; a selected runbook with a missing secret refuses), a database name read from Railway by a fixed child process, an identity check on every staging connect site, and a schema fingerprint that reads pg_class and pg_attribute. No runbook is switched to the role by this merge; nothing runs on staging until the owner's later goes. Owner approval is under security_or_secrets_policy only. see private review",
+  "target": "staging",
+  "classification": "RED",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": true,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "owner_approvals": {
+    "security_or_secrets_policy": "https://github.com/Insomniac79ac/content-pipeline/blob/5794e982101bdd8a249ec20d681e7024e37b502f/ops/decisions.md#L1073"
+  },
+  "impacts": [
+    {
+      "files": [
+        "scripts/ops/db.py",
+        "scripts/ops/railway_dbname.py",
+        "scripts/ops/run.py",
+        "scripts/ops/connection_check.py",
+        "scripts/ops/apply_migration.py",
+        "scripts/ops/catalogue_import.py",
+        "scripts/generate_staging_state.py",
+        "scripts/deploy_staging_collectors.py",
+        "scripts/verify_staging_delivery.py",
+        "scripts/apply_staging_raw_dependency.py",
+        "scripts/yuyu_identity_capture_enqueue.py",
+        "scripts/snkr_storage_canary.py",
+        "scripts/staging_db_read_check.py"
+      ],
+      "effects": [
+        "infrastructure"
+      ],
+      "reason": "Credential selection lives in resolve(); with ROLE_ONLY_RUNBOOKS empty and the variable unset every runbook keeps the owner credential, as today. Every staging connect site checks current_user and session_user against the credential it used and refuses otherwise. The fingerprint reads the catalog so any role sees the same schema. Session options and queries are otherwise unchanged."
+    },
+    {
+      "files": [
+        "scripts/ops/readonly_role.py",
+        "scripts/ops/readonly_role.sql",
+        "scripts/ops/role_proof.py",
+        "docs/agent/ops_readonly_role_manifest.json"
+      ],
+      "effects": [
+        "infrastructure"
+      ],
+      "reason": "New runbooks and the table manifest. readonly-role is owner-gated in ops-write and writes only when the owner approves an apply with the dry run's SHA-256; role-proof is a read runbook whose output is test ids, booleans, counts and SQLSTATEs."
+    },
+    {
+      "files": [
+        ".github/workflows/ops-readonly.yml",
+        ".github/workflows/ops-write.yml"
+      ],
+      "effects": [
+        "infrastructure"
+      ],
+      "reason": "ops-readonly: role-proof option; the two role secrets and the STAGING_READONLY_RUNBOOKS variable in the Run step only. ops-write: readonly-role option, scope carries its mode, plan SHA-256 in the run name on apply, role secrets passed only when the runbook is readonly-role."
+    },
+    {
+      "files": [
+        "scripts/tests/test_ops_readonly_role_manifest.py",
+        "scripts/tests/test_ops_readonly_role_runbook.py",
+        "scripts/tests/test_ops_readonly_credential.py",
+        "scripts/tests/test_ops_fingerprint_catalog.py",
+        "scripts/tests/test_ops_connect_sites.py",
+        "scripts/tests/test_ops_connection_check.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Manifest equals the model tables; grant SQL equals the manifest read set; selection and no-fallback cases; database-name child output and environment; identity check refusals on Postgres; create, prove, refuse twice, disable, drop and planted over-grants on Postgres; catalog fingerprint equal for owner and a read role; connect-site and workflow-secret scans."
+    },
+    {
+      "files": [
+        "docs/agent/OPS_RUNBOOKS.md"
+      ],
+      "effects": [
+        "documentation"
+      ],
+      "reason": "readonly-role and role-proof entries."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "Staging Postgres sessions opened by GitHub Actions runbooks and delivery jobs"
+      ],
+      "routes": [
+        "ops-readonly runbooks",
+        "ops-write runbooks",
+        "Database steps of staging-automerge, staging-delivery and Verify staging merge",
+        "generate_staging_state database snapshot"
+      ],
+      "dependencies": [
+        "staging at 010d0a47 or later",
+        "merges after #332 and #333"
+      ],
+      "deployment_impact": "No API, website, collector or schema change. changed_runtime_inputs is empty for snkrdunk and yuyutei (import-graph). RED: owner hand merge, no staging-automerge delivery. The push-triggered Verify staging merge is the first live use of the identity check. see private review",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 70
+    },
+    "recovery": {
+      "artifact": "010d0a47d61219215cff9439e5efa61b4f6adad0",
+      "procedure": "Native revert PR of this merge with its own docs/agent/missions/<name>.json, through the same route and hand merge.",
+      "trigger": "Verify staging merge or any runbook refuses with the identity message, or the fingerprint fails, after this merge.",
+      "backup": "Not applicable: no schema or row change by the merge.",
+      "validation": [
+        "scripts/tests/test_ops_readonly_credential.py",
+        "scripts/tests/test_ops_connect_sites.py",
+        "scripts/tests/test_ops_fingerprint_catalog.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "scripts/verify_staging_delivery.py"
+      ],
+      "observation_window": "see private review"
+    }
+  },
+  "diff_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}
