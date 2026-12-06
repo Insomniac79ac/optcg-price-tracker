@@ -116,11 +116,14 @@ READONLY_USER_ENV = "STAGING_READONLY_PGUSER"
 READONLY_PASSWORD_ENV = "STAGING_READONLY_PGPASSWORD"
 READONLY_RUNBOOKS_ENV = "STAGING_READONLY_RUNBOOKS"
 ROLE_ONLY_RUNBOOKS: frozenset[str] = frozenset()
-# Read runbooks that may move to the role. staging-state keeps the owner credential (it reads
-# app_log_events free text); write runbooks and their dry runs never use the role.
+# Read runbooks that may move to the role: the plan's ten (G6 then G7) plus role-proof.
+# staging-state keeps the owner credential (it reads app_log_events free text). storage-rates,
+# fleet-vs-receipt and web-smoke read no database. Write runbooks and their dry runs never use the role.
 ROLE_ELIGIBLE_RUNBOOKS = frozenset({
-    "db-diagnostic", "connection-check", "role-proof", "verify-lossless", "storage-rates",
+    "db-diagnostic", "connection-check", "verify-lossless", "snkr-page-check",
+    "snkr-refused-photos", "official-series-index", "bandai-label-evidence",
     "official-images-status", "capture-batch-preview", "identity-proof-check",
+    "role-proof",
 })
 # role-proof always runs as the role (its purpose is to test the role).
 ALWAYS_ROLE_RUNBOOKS = frozenset({"role-proof"})

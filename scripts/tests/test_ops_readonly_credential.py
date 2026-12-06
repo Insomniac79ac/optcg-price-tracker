@@ -47,6 +47,21 @@ class SelectionTests(unittest.TestCase):
         self.assertTrue(db.role_selected("connection-check"))
         self.assertFalse(db.role_selected("storage-rates"))
 
+    def test_eligible_runbooks_are_the_plans_ten_plus_role_proof(self):
+        # Plan 9.1 / G6 / G7: the ten database-reading runbooks that may move to the role,
+        # plus role-proof. Not included: staging-state (stays on the owner credential) and
+        # storage-rates, fleet-vs-receipt and web-smoke (they read no database).
+        self.assertEqual(db.ROLE_ELIGIBLE_RUNBOOKS, frozenset({
+            "db-diagnostic", "connection-check", "verify-lossless", "snkr-page-check",
+            "snkr-refused-photos", "official-series-index", "bandai-label-evidence",
+            "official-images-status", "capture-batch-preview", "identity-proof-check",
+            "role-proof",
+        }))
+        for name in ("storage-rates", "staging-state", "fleet-vs-receipt", "web-smoke"):
+            os.environ[db.READONLY_RUNBOOKS_ENV] = name
+            with self.assertRaises(common.Refused):
+                db.listed_runbooks()
+
     def test_variable_may_not_name_staging_state_or_a_write_runbook(self):
         for name in ("staging-state", "catalogue-import", "readonly-role", "nonsense"):
             os.environ[db.READONLY_RUNBOOKS_ENV] = name
