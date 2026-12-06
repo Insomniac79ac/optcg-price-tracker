@@ -57,6 +57,8 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(readonly_role.unexpected(bad, "create"),
                          ["database_name_matches", "rls_tables", "role_exists"])
         self.assertEqual(readonly_role.unexpected(dict(good, role_exists=True), "drop"), [])
+        self.assertEqual(readonly_role.unexpected(dict(good, nonsystem_functions_public_exec=1), "create"),
+                         ["nonsystem_functions_public_exec"])
 
     def test_role_password_needs_the_pinned_user(self):
         with mock.patch.dict(os.environ, {db.READONLY_USER_ENV: "postgres", db.READONLY_PASSWORD_ENV: "p" * 32}):
@@ -206,6 +208,14 @@ class RunbookOnPostgres(ScratchDatabase):
         with self.psycopg.connect(self.url(), autocommit=True) as owner:
             owner.execute("grant select on users to public")
         self.assertIn("public_relation_grants", self.run_mode("create", False)["unexpected"])
+        with self.assertRaises(common.Refused):
+            self.run_mode("create", True)
+
+    def test_public_execute_on_a_nonsystem_function_refuses_the_apply(self):
+        with self.psycopg.connect(self.url(), autocommit=True) as owner:
+            owner.execute("create function ops_public_exec_probe() returns integer language sql as $$ select 1 $$")
+            owner.execute("grant execute on function ops_public_exec_probe() to public")
+        self.assertIn("nonsystem_functions_public_exec", self.run_mode("create", False)["unexpected"])
         with self.assertRaises(common.Refused):
             self.run_mode("create", True)
 

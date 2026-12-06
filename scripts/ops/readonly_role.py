@@ -56,6 +56,9 @@ select
    where n.nspname = 'public' and c.relrowsecurity) as rls_tables,
   (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where p.prosecdef and n.nspname not in ('pg_catalog', 'information_schema')) as definer_functions,
+  (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname not in ('pg_catalog', 'information_schema')
+     and has_function_privilege('public', p.oid, 'EXECUTE')) as nonsystem_functions_public_exec,
   (select count(*) from pg_extension
    where extname in ('dblink', 'file_fdw', 'postgres_fdw', 'adminpack')) as remote_or_file_extensions,
   has_schema_privilege('public', 'public', 'CREATE') as public_can_create_in_schema,
@@ -72,7 +75,8 @@ select
 # Every value the apply accepts; anything else refuses (B4). public_has_temp is reported only.
 EXPECTED = {
     "other_superusers": 0, "public_relation_grants": 0, "column_acls": 0, "default_acls": 0,
-    "other_views": 0, "rls_tables": 0, "definer_functions": 0, "remote_or_file_extensions": 0,
+    "other_views": 0, "rls_tables": 0, "definer_functions": 0, "nonsystem_functions_public_exec": 0,
+    "remote_or_file_extensions": 0,
     "public_can_create_in_schema": False, "tables_not_in_manifest": 0, "manifest_tables_missing": 0,
     "database_name_matches": True,
 }
@@ -110,7 +114,8 @@ def preflight_facts(conn, database_name):
     row = conn.execute(PREFLIGHT_SQL, {"manifest": manifest_tables()}).fetchone()
     names = ["server_version_num", "role_exists", "view_exists", "other_superusers",
              "public_relation_grants", "column_acls", "default_acls", "other_views", "rls_tables",
-             "definer_functions", "remote_or_file_extensions", "public_can_create_in_schema",
+             "definer_functions", "nonsystem_functions_public_exec", "remote_or_file_extensions",
+             "public_can_create_in_schema",
              "public_has_temp", "public_table_count", "tables_not_in_manifest", "manifest_tables_missing"]
     facts = dict(zip(names, (row[n] if isinstance(row, dict) else row[i] for i, n in enumerate(names))))
     current = conn.execute("select current_database()").fetchone()
