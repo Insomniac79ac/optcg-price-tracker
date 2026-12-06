@@ -391,6 +391,8 @@ def main(argv=None):
             summary["status"] = "preflight-ok"
         else:
             args.out.mkdir(parents=True, exist_ok=True)
+            from ops import db as ops_db
+            ops_db.set_runbook(args.runbook if args.workflow == "ops-readonly" else None)
             result = RUNBOOKS[args.runbook][2](args, args.out)
             summary.update(status="ok", result=result)
             if isinstance(result, dict) and (result.get("ok") is False or result.get("all_match") is False
@@ -408,6 +410,13 @@ def main(argv=None):
         detail = f": {error}" if type(error).__name__ == "VerificationError" else ""
         summary.update(status="error", reason=f"{type(error).__name__}{detail} at {' < '.join(reversed(frames))}")
         code = 1
+    try:
+        from ops import db as ops_db
+        if ops_db.credential_used():
+            # From the identity check that passed on the connection, never from configuration.
+            summary["credential"] = ops_db.credential_used()
+    except Exception:  # noqa: BLE001 - the summary must still be written
+        pass
     summary["finished_at"] = common.now_utc().isoformat()
     if not args.preflight:
         common.write_json(args.out / "summary.json", summary)
