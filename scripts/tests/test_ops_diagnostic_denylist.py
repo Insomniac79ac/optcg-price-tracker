@@ -90,6 +90,24 @@ class LiteralForms(unittest.TestCase):
             with self.subTest(sql=sql):
                 self.assertIsNotNone(refused(sql))
 
+    def test_dollar_tag_with_non_ascii_characters_refused(self):
+        # The tag may hold any non-ASCII character; a quote inside must not hide the text after it.
+        for tag in ["\u20ac", "\U0001F600", "a\u20ac", "\u20acb", "\u00e9", "a1\u4e2d", "_\u20ac_"]:
+            for sql in [f"select {tag.join('$$')}x{tag.join('$$')}", f"select ${tag}$'${tag}$ as a, 1 from prints"]:
+                with self.subTest(sql=sql):
+                    self.assertIn("dollar-quoted", refused(sql) or "")
+
+    def test_non_ascii_dollar_tag_cannot_hide_a_name(self):
+        for tail in ["rolpassword from pg_authid where 'x'='x'", "email from users where 'x'='x'",
+                     "pg_terminate_backend(1) from prints where 'x'='x'"]:
+            for tag in ["\u20ac", "\U0001F600", "a\u20ac"]:
+                with self.subTest(tag=tag, tail=tail):
+                    self.assertIsNotNone(refused(f"select ${tag}$'${tag}$ as a, {tail}"))
+
+    def test_dollar_sign_in_ordinary_text_is_not_refused(self):
+        self.assertIsNone(refused("select 1 where 'a$b' <> 'c' and name = '$5'"))
+        self.assertIsNone(refused("select 1 as \"a$b\" from prints"))
+
     def test_plain_literal_e_is_not_refused(self):
         # snkrdunk-coverage-gap-*.sql uses the literal 'e'; the E'' check matches only at a token start.
         self.assertIsNone(refused("select 1 where 'x' <> 'e'"))
@@ -111,6 +129,60 @@ class SensitiveNames(unittest.TestCase):
     def test_whole_identifier_only(self):
         self.assertIsNone(refused("select rarity_token from prints"))
         self.assertIsNone(refused("select 1 from prints where name = 'token email'"))
+
+
+class SystemCatalogs(unittest.TestCase):
+    def test_role_mapping_and_session_catalogs_refused(self):
+        for sql in ["select rolpassword from pg_authid", "select * from pg_catalog.pg_authid",
+                    "select passwd from pg_shadow", "select * from pg_user_mapping",
+                    "select * from pg_user_mappings", "select query from pg_stat_activity",
+                    "select * from \"pg_stat_activity\"", "select query from pg_stat_statements",
+                    "select * from pg_stat_statements_info", "select rolpassword from pg_roles",
+                    "select count(*) from PG_AUTHID"]:
+            with self.subTest(sql=sql):
+                self.assertIn("catalog", refused(sql) or "")
+
+    def test_more_session_mapping_and_settings_catalogs_refused(self):
+        for sql in ["select * from pg_stat_get_activity(null)", "select pg_stat_get_backend_activity(1)",
+                    "select * from information_schema.user_mapping_options",
+                    "select * from information_schema.user_mappings", "select * from pg_subscription",
+                    "select * from pg_largeobject", "select * from pg_largeobject_metadata",
+                    "select * from pg_file_settings", "select * from pg_hba_file_rules",
+                    "select * from pg_ident_file_mappings", "select name, setting from pg_settings",
+                    "select * from \"pg_settings\""]:
+            with self.subTest(sql=sql):
+                self.assertIn("catalog", refused(sql) or "")
+
+    def test_pg_roles_attribute_without_password_allowed(self):
+        self.assertIsNone(refused("select rolsuper as is_superuser from pg_roles where rolname = current_user"))
+
+    def test_catalog_name_inside_a_literal_or_longer_identifier_allowed(self):
+        self.assertIsNone(refused("select 1 from prints where name = 'pg_authid'"))
+        self.assertIsNone(refused("select 1 as pg_stat_activity_count_x from prints where false"))
+
+
+class QuotedIdentifiers(unittest.TestCase):
+    def test_single_quote_inside_quoted_identifier_refused(self):
+        for sql in ["select 1 as \"a'b\" from pg_authid", "select 1 as \"x'\", email from prints",
+                    "select \"it's\" from prints"]:
+            with self.subTest(sql=sql):
+                self.assertIn("quoted identifier", refused(sql) or "")
+
+    def test_ordinary_quoted_identifiers_and_quotes_in_literals_allowed(self):
+        self.assertIsNone(refused("select 1 as \"count\" from prints where name = 'say \"hi\"'"))
+        self.assertIsNone(refused("select 1 as \"a\"\"b\" from prints where name = 'it''s'"))
+
+
+class RunbookRoleAttributes(unittest.TestCase):
+    def test_one_boolean_and_no_role_name(self):
+        statements = diagnostic.load("runbook-role-attributes")
+        self.assertEqual(list(statements), ["is_superuser"])
+        sql = statements["is_superuser"].lower()
+        self.assertTrue(sql.startswith("select rolsuper as is_superuser from pg_roles"))
+        select_list = sql.split(" from ", 1)[0]
+        self.assertNotIn("rolname", select_list)
+        self.assertNotIn("current_user", select_list)
+        self.assertFalse(diagnostic.declares_print_ids(statements))
 
 
 class ShippedDiagnostics(unittest.TestCase):
