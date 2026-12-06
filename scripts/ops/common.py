@@ -20,7 +20,8 @@ for extra in ("scripts", "services/api", "packages/opcg_source_identity/src"):
 # appear in an output file. Values fetched at runtime (the Postgres password) are added
 # with register_secret().
 SECRET_ENV = ("RAILWAY_TOKEN", "STAGING_RAILWAY_TOKEN", "STAGING_VERCEL_READ_TOKEN",
-              "GH_TOKEN", "GITHUB_TOKEN")
+              "GH_TOKEN", "GITHUB_TOKEN",
+              "STAGING_READONLY_PGUSER", "STAGING_READONLY_PGPASSWORD")
 _secrets: set[str] = set()
 
 # Quiet windows (UTC), enforced by run.py before any runbook starts.
