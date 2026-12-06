@@ -35,12 +35,13 @@
         "scripts/apply_staging_raw_dependency.py",
         "scripts/yuyu_identity_capture_enqueue.py",
         "scripts/snkr_storage_canary.py",
-        "scripts/staging_db_read_check.py"
+        "scripts/staging_db_read_check.py",
+        "scripts/ops/common.py"
       ],
       "effects": [
         "infrastructure"
       ],
-      "reason": "Credential selection lives in resolve(); with ROLE_ONLY_RUNBOOKS empty and the variable unset every runbook keeps the owner credential, as today. Every staging connect site checks current_user and session_user against the credential it used and refuses otherwise. The fingerprint reads the catalog so any role sees the same schema. Session options and queries are otherwise unchanged."
+      "reason": "Credential selection lives in resolve(); with ROLE_ONLY_RUNBOOKS empty and the variable unset every runbook keeps the owner credential, as today. Every staging connect site checks current_user and session_user against the credential it used and refuses otherwise. The fingerprint reads the catalog so any role sees the same schema. The two role secret names join SECRET_ENV so output scans cover them. Session options and queries are otherwise unchanged."
     },
     {
       "files": [
@@ -71,12 +72,13 @@
         "scripts/tests/test_ops_readonly_credential.py",
         "scripts/tests/test_ops_fingerprint_catalog.py",
         "scripts/tests/test_ops_connect_sites.py",
-        "scripts/tests/test_ops_connection_check.py"
+        "scripts/tests/test_ops_connection_check.py",
+        "scripts/tests/test_ops_runbooks.py"
       ],
       "effects": [
         "tests"
       ],
-      "reason": "Manifest equals the model tables; grant SQL equals the manifest read set; selection and no-fallback cases; database-name child output and environment; identity check refusals on Postgres; create, prove, refuse twice, disable, drop and planted over-grants on Postgres; catalog fingerprint equal for owner and a read role; connect-site and workflow-secret scans."
+      "reason": "Manifest equals the model tables; grant SQL equals the manifest read set; selection and no-fallback cases; database-name child output and environment; identity check refusals on Postgres; create, prove, refuse twice, disable, drop and planted over-grants on Postgres; catalog fingerprint equal for owner and a read role; connect-site and workflow-secret scans; SECRET_ENV includes the two role secret names."
     },
     {
       "files": [
