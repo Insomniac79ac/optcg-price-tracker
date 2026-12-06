@@ -80,9 +80,19 @@ def _app_logging_uses_test_db(monkeypatch):
     above. Redirect it to the same in-memory sqlite engine as db_session/
     client, or every test that exercises a code path calling record_app_log
     would attempt a real connection to settings.DATABASE_URL instead."""
-    import app.services.app_logging as app_logging_module
+    from app.services.app_log_queue import get_queue
 
-    monkeypatch.setattr(app_logging_module, "SessionLocal", TestingSessionLocal)
+    queue = get_queue()
+    previous_factory = queue._session_factory
+    queue.reset_for_tests()
+    queue.set_session_factory(TestingSessionLocal)
+    # Tests assert on app_log_events right after the call; production writes
+    # from the background thread (tests/test_app_log_queue.py covers that).
+    queue.synchronous_for_tests = True
+    yield
+    queue.synchronous_for_tests = False
+    queue.reset_for_tests()
+    queue.set_session_factory(previous_factory)
 
 
 @pytest.fixture(autouse=True)

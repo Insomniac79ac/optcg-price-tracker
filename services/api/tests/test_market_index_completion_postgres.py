@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app import snapshot_market_index as writer
 from app.models import MarketIndexSnapshotCompletion
-from app.services import app_logging, job_locks
+from app.services import job_locks
+from app.services.app_log_queue import get_queue
 from app.services.market_index_completion import (
     SnapshotCompletionError,
     verify_market_index_snapshot_completion,
@@ -76,7 +77,9 @@ def db_session(pg_engine, monkeypatch):
         )
     factory = sessionmaker(bind=pg_engine, autoflush=False)
     monkeypatch.setattr(job_locks, "SessionLocal", factory)
-    monkeypatch.setattr(app_logging, "SessionLocal", factory)
+    # Application log rows are written by the log queue (app.services.app_log_queue);
+    # the conftest makes it synchronous in tests, so point it at this database.
+    monkeypatch.setattr(get_queue(), "_session_factory", factory)
     with factory() as session:
         yield session
         session.rollback()
