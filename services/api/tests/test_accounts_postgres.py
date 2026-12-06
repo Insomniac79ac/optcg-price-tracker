@@ -30,7 +30,8 @@ from app.accounts.models import ACCOUNT_TABLES, CollectionEntry
 from app.db import Base, get_db
 from app.main import app
 from app.models import User
-from app.services import app_logging, job_locks
+from app.services import job_locks
+from app.services.app_log_queue import get_queue
 from tests._auth_helpers import make_bearer_token
 from tests.accounts_helpers import archive_range, at, hold
 from tests.test_prints import make_canonical, make_print
@@ -84,7 +85,9 @@ def db(pg, monkeypatch):
         )
     factory = sessionmaker(bind=engine, autoflush=False)
     monkeypatch.setattr(job_locks, "SessionLocal", factory)
-    monkeypatch.setattr(app_logging, "SessionLocal", factory)
+    # Application log rows are written by the log queue (app.services.app_log_queue);
+    # the conftest makes it synchronous in tests, so point it at this database.
+    monkeypatch.setattr(get_queue(), "_session_factory", factory)
     valuation.clear_receipt_cache()
     with factory() as session:
         session.add(User(google_sub="test-google-sub", email="test@example.com", name="T"))
