@@ -67,9 +67,13 @@ class PlanTests(unittest.TestCase):
                 readonly_role.role_password()
 
 
-@unittest.skipUnless(os.environ.get("OPS_TEST_POSTGRES_URL") or os.environ.get("REQUIRE_POSTGRES"),
-                     "OPS_TEST_POSTGRES_URL not set")
-class RunbookOnPostgres(unittest.TestCase):
+NEEDS_POSTGRES = unittest.skipUnless(os.environ.get("OPS_TEST_POSTGRES_URL") or os.environ.get("REQUIRE_POSTGRES"),
+                                     "OPS_TEST_POSTGRES_URL not set")
+
+
+class ScratchDatabase(unittest.TestCase):
+    """A scratch database holding every manifest table (no tests of its own)."""
+
     def setUp(self):
         import psycopg
 
@@ -96,7 +100,7 @@ class RunbookOnPostgres(unittest.TestCase):
                     owner.execute("""insert into app_log_events (id, message, context_json)
                                      values (1, 'm', '{"exit": {"stopped_reason": "deadline"}}')""")
                 elif name == "users":
-                    owner.execute("create table users (id int primary key, email text)")
+                    owner.execute("create table users (id int primary key, email text, google_sub text)")
                 else:
                     owner.execute(f"create table {name} (id int primary key)")
         self.out = Path(tempfile.mkdtemp())
@@ -143,6 +147,10 @@ class RunbookOnPostgres(unittest.TestCase):
             return "42703"
         return None
 
+
+
+@NEEDS_POSTGRES
+class RunbookOnPostgres(ScratchDatabase):
     def test_create_prove_refuse_twice_disable_drop(self):
         dry = self.run_mode("create", False)
         self.assertEqual(dry["unexpected"], [])
@@ -200,6 +208,70 @@ class RunbookOnPostgres(unittest.TestCase):
         self.assertIn("public_relation_grants", self.run_mode("create", False)["unexpected"])
         with self.assertRaises(common.Refused):
             self.run_mode("create", True)
+
+
+@NEEDS_POSTGRES
+class RoleProofOnPostgres(ScratchDatabase):
+    """P8: the proof passes the role as created and fails each planted over-grant.
+
+    P5 runs one synthetic diagnostic here (the scratch tables carry no real columns) and P6 is the
+    fingerprint, which needs the real schema; both are covered on staging by the G5 dispatch."""
+
+    def setUp(self):
+        super().setUp()
+        from ops import role_proof
+
+        self.role_proof = role_proof
+        self.run_mode("create", True)
+        p5 = mock.patch.object(role_proof, "p5_diagnostics", lambda conn: (
+            role_proof.sqlstate_of(conn, "select count(*) from sources") is None, {"files": 1}))
+        p6 = mock.patch.object(role_proof, "p6_fingerprint", lambda conn: (True, {"checks": 0}))
+        p5.start(), p6.start()
+        self.addCleanup(p5.stop)
+        self.addCleanup(p6.stop)
+
+    def prove(self):
+        with self.as_role() as conn:
+            conn.autocommit = False
+            return self.role_proof.prove(conn)
+
+    def owner(self, statement):
+        with self.psycopg.connect(self.url(), autocommit=True) as owner:
+            owner.execute(statement)
+
+    def test_role_as_created_passes(self):
+        result = self.prove()
+        self.assertEqual({k: v["result"] for k, v in result["tests"].items() if v["result"] != "PASS"}, {})
+        self.assertEqual(result["overall"], "PASS")
+        text = json.dumps(result)
+        self.assertNotIn(self.db, text)
+        self.assertNotIn(db.READONLY_ROLE, text)
+
+    def assert_fails(self, statement, *test_ids):
+        self.owner(statement)
+        result = self.prove()
+        self.assertEqual(result["overall"], "FAIL")
+        for test_id in test_ids:
+            self.assertEqual(result["tests"][test_id]["result"], "FAIL", test_id)
+
+    def test_user_table_over_grant_fails(self):
+        self.assert_fails(f"grant select on users to {db.READONLY_ROLE}", "P1", "P2")
+
+    def test_one_column_over_grant_fails(self):
+        self.assert_fails(f"grant select (email) on users to {db.READONLY_ROLE}", "P1", "P2")
+
+    def test_pg_authid_over_grant_fails(self):
+        self.assert_fails(f"grant select on pg_authid to {db.READONLY_ROLE}", "P2")
+
+    def test_predefined_role_fails(self):
+        # NOINHERIT: membership alone grants no privilege, so P0 is the test that catches it.
+        self.assert_fails(f"grant pg_read_all_data to {db.READONLY_ROLE}", "P0")
+
+    def test_write_grant_fails(self):
+        self.assert_fails(f"grant insert on sources to {db.READONLY_ROLE}", "P1")
+
+    def test_unclassified_table_fails(self):
+        self.assert_fails("create table brand_new_table (id int)", "P1", "P7")
 
 
 if __name__ == "__main__":

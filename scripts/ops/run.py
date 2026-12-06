@@ -214,6 +214,11 @@ def _catalogue_import(args, out):
     return catalogue_import.run(out, apply=args.apply, scope=args.scope, expected_sha256=args.expected_sha256)
 
 
+def _role_proof(args, out):
+    from ops import role_proof
+    return role_proof.run(out)
+
+
 def _readonly_role(args, out):
     from ops import readonly_role
     if args.count is not None:
@@ -244,6 +249,9 @@ RUNBOOKS = {
     # Whether the staging database session is encrypted (protocol and cipher) and, separately,
     # whether the read-only fingerprint passes (owner t792u item 4). No host, user or password.
     "connection-check": ("read", False, _connection_check),
+    # Proof that the SELECT-only ops role reads no user data (mode post): always the role,
+    # output is test ids, booleans, counts and SQLSTATEs only.
+    "role-proof": ("read", False, _role_proof),
     "enqueue-remaining-50": ("write", True, _enqueue),
     "approve-f1-batch": ("write", True, _approve_f1),
     "enqueue-capture-batch": ("write", True, _capture),
