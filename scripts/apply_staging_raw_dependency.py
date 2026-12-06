@@ -274,6 +274,8 @@ def main(argv=None):
                 # Before switching this transaction to writes, repeat all
                 # database fingerprints on the exact connection being mutated.
                 connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+                ops_db.assert_expected_user(connection.connection.driver_connection,
+                                            ops_db.owner_expected(values), rollback=False)
                 checks = guard.evaluate(
                     guard.collect_facts(connection.connection.driver_connection),
                     allowed,

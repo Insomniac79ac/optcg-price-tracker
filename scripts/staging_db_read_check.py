@@ -891,6 +891,9 @@ def main(argv: list[str] | None = None) -> int:
         # transaction while introspecting.
         with psycopg.connect(url, connect_timeout=15) as conn:
             conn.read_only = True
+            from urllib.parse import urlsplit
+            from ops import db as ops_db
+            ops_db.assert_expected_user(conn, ops_db.Expected("owner", urlsplit(url).username or ""))
             facts = collect_facts(conn)
     except Exception as exc:  # noqa: BLE001 - any failure here is a failed check
         print(f"  FAIL: could not query the database: {type(exc).__name__}: {exc}",

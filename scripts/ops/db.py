@@ -261,28 +261,37 @@ PRIVILEGE_SQL = (
 IDENTITY_REFUSAL = "connected identity does not match the expected credential; refused"
 
 
-def assert_expected_user(connection, expected):
+def owner_expected(variables):
+    """The owner identity for a connection built from the Postgres service's own variables."""
+    return Expected("owner", (variables or {}).get("PGUSER") or "")
+
+
+def assert_expected_user(connection, expected, *, rollback=True, identity_only=False):
     """Refuse unless this connection is exactly the expected credential (every connect).
 
     Role: current_user and session_user are the role, the database is the one Railway names, the
     role has no elevated attribute or membership, and it can read no denied relation and write
     nothing. Owner: current_user and session_user are the owner user. The message names no role."""
     global _credential_used
+    if expected.kind not in ("owner", "role"):
+        raise common.Refused(IDENTITY_REFUSAL)
     current, session, database = connection.execute(IDENTITY_SQL).fetchone()
     if current != expected.user or session != current:
         raise common.Refused(IDENTITY_REFUSAL)
     if expected.kind == "role":
         if database != expected.database:
             raise common.Refused(IDENTITY_REFUSAL)
+    if expected.kind == "role" and not identity_only:
+        # identity_only: role-proof itself, which reports attributes and privileges as test results.
         flags = connection.execute(ROLE_FLAGS_SQL).fetchone()
         if flags is None or any(flags[:5]) or flags[5] != 0:
             raise common.Refused(IDENTITY_REFUSAL)
         privileges = connection.execute(PRIVILEGE_SQL, (denied_tables(),)).fetchone()
         if any(privileges):
             raise common.Refused(IDENTITY_REFUSAL)
-    elif expected.kind != "owner":
-        raise common.Refused(IDENTITY_REFUSAL)
-    connection.rollback()
+    if rollback:
+        # A caller inside its own transaction (rollback=False) keeps it; the reads above changed nothing.
+        connection.rollback()
     _credential_used = expected.kind
 
 

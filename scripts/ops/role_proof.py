@@ -245,11 +245,8 @@ def role_connection():
 def run(out_dir, connect=role_connection):
     conn, expected = connect()
     try:
-        current, database = conn.execute("select current_user = %s, current_database() = %s",
-                                         (expected.user, expected.database)).fetchone()
-        conn.rollback()
-        if not (current and database):
-            raise common.Refused(ops_db.IDENTITY_REFUSAL)
+        # Connected as the role to the named database, or refused; the rest is the proof's to report.
+        ops_db.assert_expected_user(conn, expected, identity_only=True)
         result = prove(conn)
     finally:
         conn.close()

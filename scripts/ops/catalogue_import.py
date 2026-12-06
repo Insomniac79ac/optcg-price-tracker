@@ -395,6 +395,7 @@ def proxy_url(resolve=None):
 
     proxy, variables = (resolve or ops_db.resolve)()
     try:
+        expected = ops_db.owner_expected(variables)
         password = variables["PGPASSWORD"]
         tail = (f"{quote(variables['PGUSER'], safe='')}:{quote(password, safe='')}"
                 f"@{proxy['domain']}:{proxy['proxyPort']}/{quote(variables['PGDATABASE'], safe='')}")
@@ -408,7 +409,28 @@ def proxy_url(resolve=None):
     common.register_secret("postgresql://" + tail)
     common.register_secret("postgresql+psycopg://" + url.split("://", 1)[1])
     common.register_secret("postgresql+psycopg://" + tail)
+    if resolve is None:
+        check_identity(url, expected)
     return url
+
+
+def check_identity(url, expected, connect=None):
+    """The importer (services/api) opens its own connections from this URL, so the identity check
+    runs here, once, on a short connection with the same credential, before the importer starts."""
+    from ops import db as ops_db
+
+    if connect is None:
+        import psycopg
+        connect = psycopg.connect
+    try:
+        conn = connect(url, connect_timeout=15)
+    except Exception as error:
+        from generate_staging_state import db_failure_class
+        raise common.Refused(f"staging database connection failed ({db_failure_class(error)})") from None
+    try:
+        ops_db.assert_expected_user(conn, expected)
+    finally:
+        conn.close()
 
 
 # --- run -----------------------------------------------------------------------------------

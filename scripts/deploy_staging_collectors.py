@@ -266,6 +266,7 @@ def open_attempts(prefix):
     from ops import db as ops_db  # function-local, as in generate_staging_state
 
     try:
+        expected = ops_db.owner_expected(variables)
         # Same read-only options as before (no search_path), plus the sslmode floor (owner t789u).
         kwargs = ops_db.connect_kwargs(
             proxies[0], variables,
@@ -281,6 +282,11 @@ def open_attempts(prefix):
         ) from None
     finally:
         kwargs.clear()
+    try:
+        ops_db.assert_expected_user(connection, expected)
+    except Exception:
+        connection.close()
+        raise
     try:
         with connection:
             return connection.execute(
