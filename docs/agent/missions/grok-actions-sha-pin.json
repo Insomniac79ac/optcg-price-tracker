@@ -39,6 +39,15 @@
         "tests"
       ],
       "reason": "Guard test, run by the existing agent-state-tests step that discovers scripts/tests/test_ops_*.py (no ci.yml step added). Fails when any uses: under .github/workflows or .github/actions is not a 40-hex lowercase SHA with a # vX.Y.Z comment; ./ local paths allowed; docker:// needs an @sha256 digest. Planted cases prove it refuses a major tag, short SHAs, a branch, uppercase or 41-hex refs, quoted forms and a missing tag comment."
+    },
+    {
+      "files": [
+        "scripts/tests/test_staging_verify_head.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "The verify-head workflow test finds the checkout step by the 'actions/checkout@' prefix, not a fixed tag, so pinning that uses: line to a commit SHA does not break the lookup. The test still asserts that checkout's with.ref is the expected_sha-or-github.sha expression."
     }
   ],
   "safeguards": {
@@ -65,7 +74,8 @@
       "backup": "Not applicable: no schema or row change.",
       "validation": [
         "scripts/tests/test_ops_workflow_action_pins.py",
-        "scripts/tests/test_staging_policy.py"
+        "scripts/tests/test_staging_policy.py",
+        "scripts/tests/test_staging_verify_head.py"
       ]
     },
     "verification": {
@@ -81,5 +91,5 @@
       "observation_window": "CI on the PR head runs every pinned job; after the owner hand-merges, the push-triggered Verify staging merge runs the pinned staging-verify.yml."
     }
   },
-  "diff_sha256": "ca32eff10f3d7850f65605b0dafcfab866342fd7e088b491a1bb643fc1025b45"
+  "diff_sha256": "b719151307ef403e46427ad131f224794c6b41c75d58ae799ceb8fccb26f6282"
 }
