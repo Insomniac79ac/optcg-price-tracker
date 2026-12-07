@@ -462,7 +462,18 @@ def test_status_counts_contain_no_addresses(client, db_session):
         "platform_header_requests",
         "unverified_requests",
         "mismatch_requests",
+        "log_queue",
     }
+
+    def leaves(value):
+        if isinstance(value, dict):
+            for item in value.values():
+                yield from leaves(item)
+        else:
+            yield value
+
+    # Log queue counters: integers only, no address, key or text anywhere.
+    assert all(type(leaf) is int for leaf in leaves(data["log_queue"]))
     for window in data["windows"]:
         assert set(window) == {"group", "limit", "window_seconds", "active_keys"}
     for name in ("platform_header_requests", "unverified_requests", "mismatch_requests"):

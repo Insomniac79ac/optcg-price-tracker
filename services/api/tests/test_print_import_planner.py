@@ -26,6 +26,7 @@ from app.services.print_import_planner import (
     FLAG_NAME_DIFFERS_BY_PRINTING,
     FLAG_RARITY_DIFFERS_BY_PRINTING,
     FLAG_UNCODED_PRODUCT,
+    FLAG_UNRECOGNISED_CARD_TYPE,
     OUTCOME_CONFLICT,
     OUTCOME_CREATE,
     OUTCOME_NEEDS_REVIEW,
@@ -1469,3 +1470,143 @@ def test_a_transition_lists_every_print_on_the_card_active_or_not(db_session, op
     assert t is not None
     assert [(r.card_print_id, r.is_active, r.official_rarity, r.effective_rarity_before,
              r.effective_rarity_after) for r in t.existing_prints] == [(inactive.id, False, "SR", "SR", "SR")]
+
+
+# --- card type guard ------------------------------------------------------
+
+P160_TYPO = "キャラクタークター"
+P160_IMAGE = f"{CARDLIST}/P-160.png?261124"
+
+
+def p160_entry(category=P160_TYPO):
+    return entry(
+        entry_id="P-160",
+        card_code="P-160",
+        image=P160_IMAGE,
+        name="ネフェルタリ・ビビ",
+        rarity="P",
+        category=category,
+    )
+
+
+@pytest.mark.parametrize("category", ["CHARACTER", "EVENT", "LEADER", "STAGE"])
+def test_the_four_card_types_still_plan_normally(db_session, op01, category):
+    planned = plan_one(
+        db_session,
+        entry(entry_id="OP01-050", card_code="OP01-050", image=f"{CARDLIST}/OP01-050.png?260821",
+              category=category),
+        digests={f"{CARDLIST}/OP01-050.png?260821": BASE_DIGEST},
+    )
+    assert planned.outcome == OUTCOME_CREATE
+    assert FLAG_UNRECOGNISED_CARD_TYPE not in planned.flags
+    assert planned.proposed_canonical_card.card_type == category.title()
+
+
+@pytest.mark.parametrize(
+    "category",
+    [P160_TYPO, "", "   ", "DON!!", "ドン!!カード", "キャラクター", "UNKNOWN", "Character Card"],
+)
+def test_any_other_card_type_goes_to_review_and_plans_no_write(db_session, op01, category):
+    from app.services import canonical_import_apply as A
+
+    planned = plan_one(
+        db_session,
+        entry(entry_id="OP01-050", card_code="OP01-050", image=f"{CARDLIST}/OP01-050.png?260821",
+              category=category),
+        digests={f"{CARDLIST}/OP01-050.png?260821": BASE_DIGEST},
+    )
+    assert planned.outcome == OUTCOME_NEEDS_REVIEW
+    assert planned.action == "needs_review"
+    assert FLAG_UNRECOGNISED_CARD_TYPE in planned.flags
+    assert planned.verification_status == "needs_review"
+    # The apply layer writes only create plans, so nothing is written for it.
+    decision = A.evaluate_eligibility(planned, composable_card_codes={"OP01-050"})
+    assert not decision.eligible
+
+
+def test_no_mapping_table_exists_for_card_types():
+    from app.services import print_import_planner as planner
+
+    assert planner.ALLOWED_CARD_TYPES == frozenset({"Character", "Event", "Leader", "Stage"})
+    assert planner._card_type_from_category(P160_TYPO) == P160_TYPO
+    assert planner._card_type_from_category("キャラクター") == "キャラクター"
+
+
+def _p160_batch(db_session):
+    return plan_entries(
+        db_session,
+        [
+            p160_entry(),
+            entry(),  # OP01-001, a normal Leader
+        ],
+        series_index=SERIES_INDEX,
+        digest_provider={
+            f"{CARDLIST}/OP01-001.png?260821": BASE_DIGEST,
+            P160_IMAGE: P1_DIGEST,
+        }.get,
+        classify_mappings=False,
+    )
+
+
+def _plans_by_code(plan):
+    return {p.card_code: p for p in plan.prints}
+
+
+def test_after_the_fix_a_page_still_showing_the_typo_sends_p160_to_review(db_session, op01, zoro):
+    """The corrected card is Character; Bandai's page still says the typo."""
+    db_session.add(
+        CanonicalCard(
+            card_code="P-160", name_jp="ネフェルタリ・ビビ", original_set_code=None,
+            rarity="P", card_type="Character",
+        )
+    )
+    db_session.commit()
+
+    plans = _plans_by_code(_p160_batch(db_session))
+
+    p160 = plans["P-160"]
+    assert p160.outcome == OUTCOME_NEEDS_REVIEW
+    assert FLAG_UNRECOGNISED_CARD_TYPE in p160.flags
+    # Review, not a conflict: a conflict would abort the whole apply run.
+    assert FLAG_CANONICAL_CARD_CONFLICT not in p160.flags
+    # The rest of the batch plans exactly as before.
+    leader = plans["OP01-001"]
+    assert leader.outcome == OUTCOME_CREATE
+    assert leader.creations == (CREATE_CARD_PRINT,)
+    assert FLAG_UNRECOGNISED_CARD_TYPE not in leader.flags
+
+
+def test_before_the_fix_the_stored_typo_is_also_sent_to_review(db_session, op01, zoro):
+    db_session.add(
+        CanonicalCard(
+            card_code="P-160", name_jp="ネフェルタリ・ビビ", original_set_code=None,
+            rarity="P", card_type=P160_TYPO,
+        )
+    )
+    db_session.commit()
+
+    plans = _plans_by_code(_p160_batch(db_session))
+
+    assert plans["P-160"].outcome == OUTCOME_NEEDS_REVIEW
+    assert FLAG_UNRECOGNISED_CARD_TYPE in plans["P-160"].flags
+    assert plans["OP01-001"].outcome == OUTCOME_CREATE
+
+
+def test_the_batch_with_the_typo_passes_the_apply_preflight(db_session, op01, zoro):
+    """Review costs its own entry only; the apply run is not aborted."""
+    from app.services import canonical_import_apply as A
+
+    db_session.add(
+        CanonicalCard(
+            card_code="P-160", name_jp="ネフェルタリ・ビビ", original_set_code=None,
+            rarity="P", card_type="Character",
+        )
+    )
+    db_session.commit()
+    plan = _p160_batch(db_session)
+    applier = A.CanonicalImportApplier(
+        db_session, plan, pinning=A.ApplyPinning(snapshot_identity="s" * 64), environment="test"
+    )
+    report = A.ApplyReport()
+    applier._check_no_planner_conflicts(report)
+    assert report.planner_conflicts == 0

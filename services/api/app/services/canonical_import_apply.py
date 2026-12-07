@@ -83,11 +83,14 @@ rolls the whole run back. There is no partial catalogue import and no per-produc
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Iterable, Sequence
+from typing import Any, Iterable, Iterator, Sequence
 
-from sqlalchemy import func, select, update
+from sqlalchemy import create_engine, func, select, update
+from sqlalchemy.engine import Connection, Engine, make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.models import CanonicalCard, CardPrint, ReleaseProduct, ReleaseProductAlias, Source
@@ -136,8 +139,43 @@ CANONICAL_STAGING_ENVIRONMENT = "staging"
 STAGING_APPLY_CONFIRMATION = "IMPORT_FROZEN_BANDAI_TO_CANONICAL_STAGING"
 
 # Arbitrary but fixed: the key two concurrent apply runs would contend on.
-# Transaction-scoped, so it needs no cleanup path.
+# Taken twice on PostgreSQL: once at session level by `import_session`, before
+# the apply transaction's first statement (so a second run is refused before
+# it plans on an old snapshot), and once transaction-scoped by the applier
+# itself, for callers that hand it a session directly.
 IMPORT_LOCK_KEY = 0x0A71A5_10  # "atlas" + import
+
+# --- the apply transaction ------------------------------------------------
+# An apply reads the planner input, the pre counts, the writes and the post
+# counts in ONE transaction at REPEATABLE READ, so every count it compares
+# comes from one snapshot: other sessions' commits (collectors writing prices
+# during the run) are invisible to both counts, and only this transaction's
+# own writes can move them. The level is set on the engine, never per
+# transaction from the session: the snapshot starts at the planner's first
+# query, long before the applier runs, and PostgreSQL refuses to change a
+# transaction's level after any query.
+APPLY_ISOLATION_LEVEL = "REPEATABLE READ"
+# The bounded waits for every statement of an import session. A stalled step
+# fails with a named receipt instead of holding the snapshot open for the
+# whole job.
+IMPORTER_STATEMENT_TIMEOUT_MS = 300_000
+IMPORTER_LOCK_TIMEOUT_MS = 30_000
+
+ABORT_ISOLATION_LEVEL = "apply_isolation_not_repeatable_read"
+ABORT_SNAPSHOT_CHANGED = "apply_snapshot_changed"
+ABORT_RUN_IN_PROGRESS = "import_run_in_progress"
+
+# A database error raised inside the apply rolls the run back with a named
+# receipt, exactly like ApplyAborted. There is no retry inside the process: a
+# retry is a new dispatch, which plans again on a new snapshot and checks the
+# plan SHA again.
+DATABASE_ERROR_REASONS = {
+    "40001": "serialization_failure",
+    "23505": "unique_violation",
+    "40P01": "deadlock",
+    "55P03": "lock_timeout",
+    "57014": "statement_timeout",
+}
 
 
 # --- refusal reasons, one vocabulary -------------------------------------
@@ -969,6 +1007,118 @@ def db_revision(session: Session) -> str | None:
     return row[0] if row else None
 
 
+def importer_engine(url: str, *, apply: bool, **kwargs: Any) -> Engine:
+    """The engine every import session is built on.
+
+    On PostgreSQL: REPEATABLE READ when applying (see APPLY_ISOLATION_LEVEL),
+    and a statement and lock timeout on every connection, dry run or apply.
+    Other dialects (sqlite in the unit tests) get a plain engine.
+    """
+    if make_url(url).get_backend_name() == "postgresql":
+        if apply:
+            kwargs["isolation_level"] = APPLY_ISOLATION_LEVEL
+        connect_args = dict(kwargs.pop("connect_args", None) or {})
+        connect_args["options"] = (
+            f"-c statement_timeout={IMPORTER_STATEMENT_TIMEOUT_MS} "
+            f"-c lock_timeout={IMPORTER_LOCK_TIMEOUT_MS}"
+        )
+        kwargs["connect_args"] = connect_args
+    return create_engine(url, **kwargs)
+
+
+@contextmanager
+def held_import_lock(connection: Connection) -> Iterator[None]:
+    """The session-level import lock, taken in its own short transaction.
+
+    Runs before the apply transaction's first statement, so a second run is
+    refused before it has planned anything on a snapshot older than the first
+    run's commit. Released in `finally`, and by the server anyway when the
+    connection closes. Skipped on engines without advisory locks.
+    """
+    from sqlalchemy import text as _text
+
+    if connection.dialect.name != "postgresql":
+        yield
+        return
+    if connection.in_transaction():
+        raise RuntimeError("the import lock must be taken before any transaction starts")
+    acquired = connection.execute(
+        _text("SELECT pg_try_advisory_lock(:key)"), {"key": IMPORT_LOCK_KEY}
+    ).scalar_one()
+    connection.commit()
+    if not acquired:
+        raise ApplyAborted(
+            ABORT_RUN_IN_PROGRESS,
+            "another canonical import apply run holds the advisory lock; "
+            "nothing was planned or written",
+        )
+    try:
+        yield
+    finally:
+        try:
+            if connection.in_transaction():
+                connection.rollback()
+            connection.execute(
+                _text("SELECT pg_advisory_unlock(:key)"), {"key": IMPORT_LOCK_KEY}
+            )
+            connection.commit()
+        except DBAPIError:  # pragma: no cover - closing the connection releases it
+            pass
+
+
+@contextmanager
+def import_session(engine: Engine, *, apply: bool) -> Iterator[Session]:
+    """The Session the planner and the applier share.
+
+    A dry run gets a plain Session on the engine, exactly as before. An apply
+    gets one connection: the import lock first, then a Session bound to that
+    connection, so the whole run is one REPEATABLE READ transaction that
+    begins only after the lock is held. Raises
+    ApplyAborted(import_run_in_progress) when another run holds the lock.
+    """
+    if not apply:
+        with Session(engine) as session:
+            yield session
+        return
+    with engine.connect() as connection:
+        with held_import_lock(connection):
+            with Session(bind=connection) as session:
+                yield session
+
+
+def refusal_report(
+    exc: "ApplyAborted",
+    *,
+    snapshot_identity: str,
+    source_catalogue: str,
+    environment: str | None,
+) -> "ApplyReport":
+    """The receipt for a run refused before it opened its apply transaction."""
+    now = datetime.now(timezone.utc).isoformat()
+    report = ApplyReport(
+        snapshot_identity=snapshot_identity,
+        source_catalogue=source_catalogue,
+        environment=environment,
+        started_at=now,
+        plans_total=0,
+    )
+    report.applied = False
+    report.rollback_reason = exc.reason
+    report.rollback_detail = exc.detail
+    report.rollback_context = dict(exc.context)
+    report.finished_at = now
+    return report
+
+
+def database_error_reason(exc: DBAPIError) -> tuple[str, str] | None:
+    """(rollback_reason, SQLSTATE) for the database errors an apply names."""
+    orig = getattr(exc, "orig", None)
+    code = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    if code in DATABASE_ERROR_REASONS:
+        return DATABASE_ERROR_REASONS[code], code
+    return None
+
+
 @dataclass(frozen=True)
 class ApplyPinning:
     """§10. What the run was planned against, re-proved before it commits.
@@ -1250,7 +1400,7 @@ class CanonicalImportApplier:
         ).scalar_one()
         if not acquired:
             raise ApplyAborted(
-                "import_run_in_progress",
+                ABORT_RUN_IN_PROGRESS,
                 "another canonical import apply run holds the advisory lock",
             )
 
@@ -1305,24 +1455,92 @@ class CanonicalImportApplier:
         try:
             self._execute(report, apply=apply)
         except ApplyAborted as exc:
-            self._session.rollback()
-            report.applied = False
-            report.rollback_reason = exc.reason
-            report.rollback_detail = exc.detail
-            report.rollback_context = dict(exc.context)
-            report.finished_at = datetime.now(timezone.utc).isoformat()
-            report.post_counts = current_counts(self._session)
+            self._roll_back(report, exc)
+            raise ApplyRunFailed(report) from exc
+        except DBAPIError as exc:
+            named = database_error_reason(exc)
+            if named is None:
+                raise
+            reason, code = named
+            # Only the class and the SQLSTATE: the driver's message can quote
+            # row values, and the receipt is printed to the job log.
+            aborted = ApplyAborted(
+                reason,
+                f"the database refused the apply with SQLSTATE {code} "
+                f"({type(getattr(exc, 'orig', exc)).__name__}); the whole run is "
+                "rolled back and is not retried in this process",
+                {"sqlstate": code},
+            )
+            self._roll_back(report, aborted)
             raise ApplyRunFailed(report) from exc
         report.finished_at = datetime.now(timezone.utc).isoformat()
         return report
+
+    def _roll_back(self, report: ApplyReport, exc: ApplyAborted) -> None:
+        self._session.rollback()
+        report.applied = False
+        report.rollback_reason = exc.reason
+        report.rollback_detail = exc.detail
+        report.rollback_context = dict(exc.context)
+        report.finished_at = datetime.now(timezone.utc).isoformat()
+        report.post_counts = current_counts(self._session)
+
+    def _is_postgresql(self) -> bool:
+        bind = self._session.get_bind()
+        return bind is not None and bind.dialect.name == "postgresql"
+
+    def _check_isolation_level(self) -> None:
+        """Refuses an apply whose transaction is not at REPEATABLE READ.
+
+        Read in the same transaction that will write, before the pre count,
+        so the counts the guard compares can only come from one snapshot.
+        """
+        from sqlalchemy import text as _text
+
+        if not self._is_postgresql():
+            return
+        level = self._session.execute(
+            _text("SELECT current_setting('transaction_isolation')")
+        ).scalar_one()
+        if level != APPLY_ISOLATION_LEVEL.lower():
+            raise ApplyAborted(
+                ABORT_ISOLATION_LEVEL,
+                f"the apply transaction runs at {level!r}; an apply runs only at "
+                f"{APPLY_ISOLATION_LEVEL.lower()!r}, so nothing is written",
+                {"transaction_isolation": level},
+            )
+
+    def _snapshot_marker(self) -> str | None:
+        """The transaction's snapshot, read at the pre and the post count."""
+        from sqlalchemy import text as _text
+
+        if not self._is_postgresql():
+            return None
+        return self._session.execute(
+            _text("SELECT pg_current_snapshot()::text")
+        ).scalar_one()
+
+    def _check_same_snapshot(self, at_pre: str | None, at_post: str | None) -> None:
+        if at_pre != at_post:
+            raise ApplyAborted(
+                ABORT_SNAPSHOT_CHANGED,
+                "the pre and post counts were not read in one snapshot "
+                f"({at_pre} then {at_post}); nothing is written",
+                {"snapshot_at_pre": at_pre, "snapshot_at_post": at_post},
+            )
 
     def _execute(self, report: ApplyReport, *, apply: bool) -> None:
         if apply:
             self._check_environment()
 
-        # 1. planner input, re-read from the session that will do the writing
+        # 1. planner input, re-read from the session that will do the writing.
+        #    The isolation level is proven first, in this transaction and
+        #    before any count, so a run at any other level counts nothing.
+        snapshot_at_pre = None
         if apply:
+            self._check_isolation_level()
             self._take_import_lock()
+            snapshot_at_pre = self._snapshot_marker()
         pre = current_counts(self._session)
         report.pre_counts = pre
         report.db_revision = db_revision(self._session)
@@ -1408,8 +1626,10 @@ class CanonicalImportApplier:
         self._apply_rarity_transitions(transitions, report)
         self._session.flush()
 
-        # 7. post-write invariants, before commit
+        # 7. post-write invariants, before commit. The post count is read in
+        #    the pre count's snapshot, proven rather than assumed.
         post = current_counts(self._session)
+        self._check_same_snapshot(snapshot_at_pre, self._snapshot_marker())
         self._check_untouched(pre, post)
         self._check_no_duplicate_identity()
 

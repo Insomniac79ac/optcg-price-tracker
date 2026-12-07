@@ -64,7 +64,10 @@ class _Database:
             conn.execute(text(f'CREATE DATABASE "{name}"'))
         admin.dispose()
         self.url = postgres_url(name)
-        self.engine = create_engine(self.url)
+        # The engine every apply in these tests runs on is the importer's own
+        # apply engine (REPEATABLE READ plus the importer timeouts), so the
+        # suite exercises what an apply really gets.
+        self.engine = A.importer_engine(self.url, apply=True)
 
     def close(self) -> None:
         self.engine.dispose()

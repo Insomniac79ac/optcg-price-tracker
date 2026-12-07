@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "mission": "Move application log writes to a bounded background writer (owner t933u L870 order, t973u L879: build to the reviewed spec; AMBER). record_app_log and log_exception no longer open a database session in the caller: they sanitize, cap (message 500 characters, context 8 KB serialized, at most 100 keys per dict) and enqueue. One daemon writer thread owns its own engine on the same database URL as the request engine (pool 1, overflow 0, 1 s pool wait, 5 s connect timeout), drains the audit lane first and then up to 50 general rows, counts a failed write and moves on with a bounded backoff, and flushes both lanes under a 2 s deadline for the whole shutdown, counting rows still queued or taken but unwritten as shutdown_dropped (logged as integers). A ticker thread that never touches the database closes ended rate-limit windows (each summary row carries its window start) and emits the queue summary logger line, so both keep coming while a write is slow; the writer's connection also sets a statement timeout and TCP keepalives. Two bounded lanes: reserved capacity for audit events (256, of which 64 are kept for admin actions, successes and summaries) and a general lane (500). Some audit event types are written once per source per 60 s window and counted after that. Rate-limit blocks are counted per route group (never dropped) and summarised once per window into the audit lane; the limiter's per-key maps are capped at 10,000 keys. Log queue counters (integers only) are added to the admin-token rate-limit status route. app.db and the collectors are unchanged: changed_runtime_inputs is empty for both collectors, so this is not a collector release; only the API rebuilds.",
+  "classification": "AMBER",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "services/api/app/services/app_log_queue.py",
+        "services/api/app/services/app_logging.py",
+        "services/api/app/main.py"
+      ],
+      "effects": [
+        "application",
+        "infrastructure"
+      ],
+      "reason": "Application log rows are queued and written by one background thread on its own one-connection engine; callers never wait on a database connection to log. Bounded lanes with reserved audit capacity, size caps on the producer side, integer counters, a summary row and logger line when rows are dropped or fail, and a shutdown flush with a deadline from the app lifespan. Infrastructure: the API process gains a second database engine (one connection to the staging database) and a daemon writer thread."
+    },
+    {
+      "files": [
+        "services/api/app/core/rate_limit.py",
+        "services/api/app/schemas.py"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "Per-group block counters and a once-per-window summary row; the limiter's per-key maps are capped and pruned at most once per window; the admin-token status route gains a log_queue object with integer counters only. Existing response keys are unchanged."
+    },
+    {
+      "files": [
+        "services/api/tests/test_app_log_queue.py",
+        "services/api/tests/conftest.py",
+        "services/api/tests/test_app_logging.py",
+        "services/api/tests/test_rate_limit.py",
+        "services/api/tests/test_app_log_context_keys.py",
+        "services/api/tests/test_accounts_postgres.py",
+        "services/api/tests/test_market_index_completion_postgres.py",
+        "services/api/tests/test_market_value_writer_postgres.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Callers open no session, the event loop keeps running while the writer is blocked, lane isolation and writes resume, reserved audit capacity, per-source counting, summary rows, counters with a fixed key set, bounded limiter maps, size caps and redaction, writer failure counted, writer engine separate and small, shutdown deadline, status route integers only. The test session writes queued rows in the test thread so existing row assertions keep working. Every literal context key our own log calls write, and the rate_limit_summary row, survive sanitize_context (CEO 2 Dec 22:35 MYT). The PostgreSQL fixtures that pointed app logging at their database now point the log queue's session factory at it."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "staging API service (rebuild on merge)"
+      ],
+      "routes": [
+        "No new route. GET /admin/rate-limit/status (admin token) gains a log_queue object of integers."
+      ],
+      "dependencies": [
+        "staging at 79741b08 or later",
+        "no other DATA delivery running or armed (one at a time); no ops-write run in progress when it is marked Ready"
+      ],
+      "deployment_impact": "API rebuild only. changed_runtime_inputs for snkrdunk and yuyutei: empty (import-graph), so no collector is released. No schema change, no new variable or secret.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 30
+    },
+    "recovery": {
+      "artifact": "79741b0886431399b336625a40b9db42a6057b15",
+      "procedure": "Native revert PR with its own mission file; the API rebuilds from the reverted code. Log rows already written stay as they are.",
+      "trigger": "The API fails to start, a route that logs returns an error, app_log_events stops receiving rows while the status counters show writes failing, or the status route changes an existing key.",
+      "backup": "Not applicable: no schema change and no row written by this PR.",
+      "validation": [
+        "services/api/tests/test_app_log_queue.py",
+        "services/api/tests/test_app_logging.py",
+        "services/api/tests/test_rate_limit.py",
+        "services/api/tests/test_admin_login.py",
+        "services/api/tests/test_admin_logs.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "services/api/app/services/app_log_queue.py",
+        "services/api/app/services/app_logging.py",
+        "services/api/app/core/rate_limit.py"
+      ],
+      "observation_window": "Delivery verify on the merge commit, then sequential GET /health and /version only, and an ops-readonly read that app_log_events keeps receiving rows after the merge."
+    }
+  },
+  "diff_sha256": "30a82e553716ff73c32b9164e2d21ee1dfe5550cf5aae152fbcebfee3ebb1012"
+}
