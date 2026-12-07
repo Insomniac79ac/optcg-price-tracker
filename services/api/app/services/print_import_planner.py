@@ -110,6 +110,10 @@ FLAG_CANONICAL_CARD_PLANNED = "canonical_card_planned"
 FLAG_DIGEST_NOT_ESTABLISHED = "artwork_digest_not_established"
 FLAG_SIBLING_VARIANTS = "sibling_variants_present"
 FLAG_MALFORMED_ENTRY = "malformed_entry"
+# The category Bandai publishes is not one of the four card types Atlas holds.
+# Blocking: an entry like that goes to needs_review and nothing is written for
+# it, so a mistyped or newly invented category is never stored as a card type.
+FLAG_UNRECOGNISED_CARD_TYPE = "unrecognised_card_type"
 # Bandai publishes rarity per *entry*, not per card: a card reprinted into a
 # later set can carry 'SPカード' there while its own set lists it as 'SR'
 # (observed 2026-08-22 on OP02-013_p3 in OP-08, OP04-024_p2 in OP-06 and
@@ -281,6 +285,12 @@ def is_promo_card_code(card_code: str) -> bool:
     if not sep or not prefix or not number:
         return False
     return prefix.isalpha() and number.isdigit()
+
+
+# The only card types the catalogue is allowed to establish. A fixed list of
+# Atlas's own spellings, not a mapping: a category outside it is refused, never
+# translated into one of these.
+ALLOWED_CARD_TYPES = frozenset({"Character", "Event", "Leader", "Stage"})
 
 
 def _card_type_from_category(category: str | None) -> str | None:
@@ -1012,6 +1022,14 @@ class PrintImportPlanner:
                 "so it cannot establish identity"
             )
 
+        if _card_type_from_category(entry.category) not in ALLOWED_CARD_TYPES:
+            flags.append(FLAG_UNRECOGNISED_CARD_TYPE)
+            reasons.append(
+                f"the catalogue category {entry.category!r} is not one of "
+                f"{', '.join(sorted(ALLOWED_CARD_TYPES))}, so no card type is established "
+                "from it and nothing is written for this entry"
+            )
+
         # --- official artwork variant, from the asset address only ---------
         if variant is None:
             flags.append(FLAG_MALFORMED_ASSET)
@@ -1459,7 +1477,14 @@ class PrintImportPlanner:
                 )
 
         catalogue_type = _card_type_from_category(entry.category)
-        if card.card_type and catalogue_type and card.card_type.strip().lower() != catalogue_type.lower():
+        # A category that is not a card type is refused on its own (FLAG_UNRECOGNISED_CARD_TYPE,
+        # needs_review for this entry only). Comparing it with the stored type would turn
+        # that into a conflict, and one conflict aborts the whole apply run.
+        if (
+            catalogue_type in ALLOWED_CARD_TYPES
+            and card.card_type
+            and card.card_type.strip().lower() != catalogue_type.lower()
+        ):
             conflicts.append(f"card_type ({card.card_type!r} vs {catalogue_type!r})")
         return conflicts, notes
 
@@ -1485,6 +1510,7 @@ class PrintImportPlanner:
 
         blocking = {
             FLAG_MALFORMED_ENTRY,
+            FLAG_UNRECOGNISED_CARD_TYPE,
             FLAG_MALFORMED_ASSET,
             FLAG_ENTRY_ASSET_MISMATCH,
             FLAG_MULTIPLE_PRODUCTS,

@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "mission": "Record migration b7c3e5a91d42 (card type correction for P-160, #332) in STAGING_FLEET.json: the owner approved the apply-migration runbook on staging, run 47662178279 applied revision b7c3e5a91d42 on parent e216c1c45131 at 2026-12-06 22:48:29 MYT (dry run 47655493258 DRY_RUN_OK). Delivery verify expects the fleet revision, so this is required before the next delivery verifies.",
+  "target": "staging",
+  "classification": "AMBER",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "docs/agent/STAGING_FLEET.json"
+      ],
+      "effects": [
+        "infrastructure"
+      ],
+      "reason": "revision e216c1c45131 -> b7c3e5a91d42; nothing else changes."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "Verify staging merge expectations for the collector fleet"
+      ],
+      "routes": [
+        "Fleet state only; no runtime route"
+      ],
+      "dependencies": [
+        "staging at #332 (b80f6dce) with b7c3e5a91d42 applied (ops-write run 47662178279)"
+      ],
+      "deployment_impact": "No rollout, no service change: records the live migration revision.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 45
+    },
+    "recovery": {
+      "artifact": "b80f6dcecb83c5518a57813ff27cfd072e084a51",
+      "procedure": "Native revert PR with its own mission file.",
+      "trigger": "Verify staging merge reports a migration revision mismatch after this merge.",
+      "backup": "Not applicable: no schema or row change.",
+      "validation": [
+        "scripts/tests/test_staging_mission.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "docs/agent/STAGING_FLEET.json"
+      ],
+      "observation_window": "This merge's delivery verify (migration revision b7c3e5a91d42)."
+    }
+  },
+  "diff_sha256": "1be9463f44ed1e7535bb5e63affbedffbc8a97f5298de9dd13fbba3e9a87b856"
+}
