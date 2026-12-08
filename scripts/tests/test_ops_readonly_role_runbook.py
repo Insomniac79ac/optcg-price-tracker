@@ -6,7 +6,9 @@ database with every manifest table; create gives a role that reads a granted tab
 and is refused on a user table, the app_log_events base table and the view's absent columns; the
 identity check passes it; an over-grant makes the identity check refuse; a second create refuses
 on the pre-flight; disable and drop work. The role name is the real constant, so this test needs a
-cluster of its own (CI's service container is per job).
+cluster of its own (CI's service container is per job). The fingerprint runs for real in its own
+tests (nothing patches it out there): on the writable owner connection it must see a read-only
+session during the check, and the session must be writable again before the next statement.
 """
 import json
 import os
@@ -19,6 +21,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
+import staging_db_read_check as read_check  # noqa: E402
 from ops import common, db, readonly_role  # noqa: E402
 
 
@@ -69,12 +72,112 @@ class PlanTests(unittest.TestCase):
                 readonly_role.role_password()
 
 
+class FakeOwnerConnection:
+    """A writable connection that follows psycopg's rule: read_only changes only outside a transaction."""
+
+    def __init__(self):
+        self._read_only = None
+        self.in_transaction = False
+        self.read_only_changes = []
+
+    @property
+    def read_only(self):
+        return self._read_only
+
+    @read_only.setter
+    def read_only(self, value):
+        if self.in_transaction:
+            raise RuntimeError("cannot change read_only inside a transaction")
+        self._read_only = value
+        self.read_only_changes.append(value)
+
+    def rollback(self):
+        self.in_transaction = False
+
+
+def healthy_facts(conn, expected):
+    """Facts a correct staging database gives; the session flag is whatever the connection has."""
+    conn.in_transaction = True
+    return read_check.Facts(
+        database="staging",
+        transaction_read_only="on" if conn.read_only else "off",
+        alembic_revisions=tuple(sorted(expected)),
+        tables_present=frozenset(read_check.REQUIRED_TABLES),
+        relations_present=frozenset(read_check.REQUIRED_RELATIONS)
+        | frozenset(group[0] for group in read_check.REQUIRED_RELATION_ALTERNATIVES),
+        constraints_present=frozenset(read_check.REQUIRED_CONSTRAINTS),
+        columns_present=frozenset(read_check.REQUIRED_COLUMNS),
+        row_counts={table: 1 for table in read_check.NON_EMPTY_TABLES},
+    )
+
+
+class FingerprintTests(unittest.TestCase):
+    """The real readonly_role.fingerprint and the real guard.evaluate; only the database reads are faked."""
+
+    def setUp(self):
+        self.expected = read_check.expected_revisions_from_repo(str(common.ROOT))
+        self.conn = FakeOwnerConnection()
+        collect = mock.patch.object(read_check, "collect_facts",
+                                    lambda conn: healthy_facts(conn, self.expected))
+        collect.start()
+        self.addCleanup(collect.stop)
+
+    def test_a_writable_owner_connection_passes_the_session_check(self):
+        readonly_role.fingerprint(self.conn)
+
+    def test_the_session_is_writable_again_after_the_check(self):
+        readonly_role.fingerprint(self.conn)
+        self.assertIsNone(self.conn.read_only)
+        self.assertEqual(self.conn.read_only_changes, [True, None])
+        self.assertFalse(self.conn.in_transaction)
+
+    def test_an_earlier_setting_is_restored_not_cleared(self):
+        self.conn.read_only = False
+        self.conn.read_only_changes.clear()
+        readonly_role.fingerprint(self.conn)
+        self.assertIs(self.conn.read_only, False)
+
+    def test_a_connection_mid_transaction_is_rolled_back_before_the_switch(self):
+        self.conn.in_transaction = True
+        readonly_role.fingerprint(self.conn)
+        self.assertIsNone(self.conn.read_only)
+
+    def test_the_session_is_restored_when_the_reads_fail(self):
+        def broken(conn):
+            conn.in_transaction = True
+            raise RuntimeError("read failed")
+
+        with mock.patch.object(read_check, "collect_facts", broken):
+            with self.assertRaises(RuntimeError):
+                readonly_role.fingerprint(self.conn)
+        self.assertIsNone(self.conn.read_only)
+        self.assertFalse(self.conn.in_transaction)
+
+    def test_a_failed_check_still_refuses_and_restores(self):
+        def wrong_database(conn):
+            facts = healthy_facts(conn, self.expected)
+            facts.tables_present = frozenset()
+            return facts
+
+        with mock.patch.object(read_check, "collect_facts", wrong_database):
+            with self.assertRaises(common.Refused) as caught:
+                readonly_role.fingerprint(self.conn)
+        self.assertIn("fingerprint A - required tables", str(caught.exception))
+        self.assertNotIn("session is read-only", str(caught.exception))
+        self.assertIsNone(self.conn.read_only)
+
+
 NEEDS_POSTGRES = unittest.skipUnless(os.environ.get("OPS_TEST_POSTGRES_URL") or os.environ.get("REQUIRE_POSTGRES"),
                                      "OPS_TEST_POSTGRES_URL not set")
 
 
 class ScratchDatabase(unittest.TestCase):
-    """A scratch database holding every manifest table (no tests of its own)."""
+    """A scratch database holding every manifest table (no tests of its own).
+
+    The fingerprint is patched out by default (a scratch database has none of staging's schema);
+    FingerprintOnPostgres turns that off to run the real one."""
+
+    patch_fingerprint = True
 
     def setUp(self):
         import psycopg
@@ -110,9 +213,10 @@ class ScratchDatabase(unittest.TestCase):
                                            db.READONLY_PASSWORD_ENV: self.password})
         env.start()
         self.addCleanup(env.stop)
-        fp = mock.patch.object(readonly_role, "fingerprint")
-        fp.start()
-        self.addCleanup(fp.stop)
+        if self.patch_fingerprint:
+            fp = mock.patch.object(readonly_role, "fingerprint")
+            fp.start()
+            self.addCleanup(fp.stop)
 
     def url(self, user=None, password=None):
         from urllib.parse import urlsplit, urlunsplit
@@ -218,6 +322,58 @@ class RunbookOnPostgres(ScratchDatabase):
         self.assertIn("nonsystem_functions_public_exec", self.run_mode("create", False)["unexpected"])
         with self.assertRaises(common.Refused):
             self.run_mode("create", True)
+
+
+@NEEDS_POSTGRES
+class FingerprintOnPostgres(ScratchDatabase):
+    """The real fingerprint on a real writable connection, nothing patched out.
+
+    A scratch database lacks staging's schema, so the schema checks fail; the session check must
+    not, and the connection must be writable for the statement that follows (execute)."""
+
+    patch_fingerprint = False
+
+    def setUp(self):
+        super().setUp()
+        with self.psycopg.connect(self.url(), autocommit=True) as owner:
+            # The scratch tables hold only an id; the fingerprint reads alembic_version.version_num.
+            owner.execute("drop table alembic_version")
+            owner.execute("create table alembic_version (version_num text primary key)")
+
+    def owner_connection(self):
+        conn = self.psycopg.connect(self.url())
+        self.addCleanup(conn.close)
+        return conn
+
+    def failed_checks(self, conn):
+        with self.assertRaises(common.Refused) as caught:
+            readonly_role.fingerprint(conn)
+        return str(caught.exception)
+
+    def test_the_session_check_passes_on_a_writable_connection(self):
+        conn = self.owner_connection()
+        self.assertEqual(conn.execute("show transaction_read_only").fetchone()[0], "off")
+        conn.rollback()
+        message = self.failed_checks(conn)
+        self.assertNotIn("session is read-only", message)
+        self.assertIn("fingerprint D - alembic revision", message)
+
+    def test_the_session_is_not_left_read_only_before_execute(self):
+        conn = self.owner_connection()
+        self.failed_checks(conn)
+        self.assertFalse(conn.read_only)
+        self.assertEqual(conn.execute("show transaction_read_only").fetchone()[0], "off")
+        conn.rollback()
+        # What run() does next: the plan's statements and the password, in a transaction.
+        readonly_role.execute(conn, "create", self.password)
+        with self.psycopg.connect(self.url(), autocommit=True) as check:
+            self.assertTrue(check.execute("select 1 from pg_roles where rolname = %s",
+                                          (db.READONLY_ROLE,)).fetchone())
+
+    def test_the_connection_is_outside_a_transaction_afterwards(self):
+        conn = self.owner_connection()
+        self.failed_checks(conn)
+        self.assertEqual(conn.info.transaction_status, self.psycopg.pq.TransactionStatus.IDLE)
 
 
 @NEEDS_POSTGRES
