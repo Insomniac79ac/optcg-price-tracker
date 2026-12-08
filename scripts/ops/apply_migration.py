@@ -204,6 +204,7 @@ def staging_engine(*, writable):
     from ops import db as ops_db
 
     proxy, variables = ops_db.resolve()
+    expected = ops_db.owner_expected(variables)
     try:
         kwargs = ops_db.connect_kwargs(proxy, variables, STATEMENT_TIMEOUT_MS)
     finally:
@@ -213,11 +214,13 @@ def staging_engine(*, writable):
 
     def connect():
         try:
-            return psycopg.connect(**kwargs)
+            conn = psycopg.connect(**kwargs)
         except Exception as error:
             # Class only (tls, auth, network, ...): driver messages can carry host and user.
             from generate_staging_state import db_failure_class
             raise common.Refused(f"staging database connection failed ({db_failure_class(error)})") from None
+        ops_db.assert_expected_user(conn, expected)
+        return conn
 
     return sqlalchemy.create_engine("postgresql+psycopg://", creator=connect,
                                     poolclass=sqlalchemy.pool.NullPool), guard

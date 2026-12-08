@@ -223,6 +223,16 @@ class SecretsStayOut(unittest.TestCase):
             with self.assertRaises(common.Refused):
                 common.assert_clean(tmp)
 
+    def test_read_role_secret_names_are_in_secret_env_and_are_scanned(self):
+        self.assertIn("STAGING_READONLY_PGUSER", common.SECRET_ENV)
+        self.assertIn("STAGING_READONLY_PGPASSWORD", common.SECRET_ENV)
+        for name, value in (("STAGING_READONLY_PGUSER", "readonly-role-user-value"),
+                            ("STAGING_READONLY_PGPASSWORD", "readonly-role-password-value")):
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {name: value}):
+                (Path(tmp) / "x.txt").write_text(value)
+                with self.assertRaises(common.Refused):
+                    common.assert_clean(tmp)
+
     def test_annotations_escape_and_chunk(self):
         lines = run.annotations({"a": "50%\nx", "b": "y" * 7000})
         self.assertTrue(all(line.startswith("::notice title=ops-summary ") for line in lines))

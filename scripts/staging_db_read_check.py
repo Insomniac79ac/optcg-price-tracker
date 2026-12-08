@@ -268,9 +268,13 @@ def collect_facts(conn) -> Facts:
         cur.execute("SHOW transaction_read_only")
         facts.transaction_read_only = cur.fetchone()[0]
 
+        # pg_class and pg_attribute, not the SQL-standard views: those list only
+        # objects the current role holds a privilege on, so a least-privilege read role would
+        # see a different schema than the owner. The catalog shows every role the same set.
         cur.execute(
-            "SELECT table_name FROM information_schema.tables "
-            "WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
+            "SELECT c.relname FROM pg_catalog.pg_class c "
+            "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')"
         )
         facts.tables_present = frozenset(r[0] for r in cur.fetchall())
 
@@ -281,8 +285,11 @@ def collect_facts(conn) -> Facts:
         facts.constraints_present = frozenset(r[0] for r in cur.fetchall())
 
         cur.execute(
-            "SELECT table_name, column_name FROM information_schema.columns "
-            "WHERE table_schema = 'public'"
+            "SELECT c.relname, a.attname FROM pg_catalog.pg_attribute a "
+            "JOIN pg_catalog.pg_class c ON c.oid = a.attrelid "
+            "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'f') "
+            "AND a.attnum > 0 AND NOT a.attisdropped"
         )
         facts.columns_present = frozenset((r[0], r[1]) for r in cur.fetchall())
 
@@ -884,6 +891,9 @@ def main(argv: list[str] | None = None) -> int:
         # transaction while introspecting.
         with psycopg.connect(url, connect_timeout=15) as conn:
             conn.read_only = True
+            from urllib.parse import urlsplit
+            from ops import db as ops_db
+            ops_db.assert_expected_user(conn, ops_db.Expected("owner", urlsplit(url).username or ""))
             facts = collect_facts(conn)
     except Exception as exc:  # noqa: BLE001 - any failure here is a failed check
         print(f"  FAIL: could not query the database: {type(exc).__name__}: {exc}",

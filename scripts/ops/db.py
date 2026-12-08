@@ -8,6 +8,13 @@ password is masked in the Actions log and never written anywhere.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+import json
+import os
+import re
+import subprocess
+import sys
+
 from ops import common  # noqa: F401  (import paths)
 
 READ_ONLY_OPTION = "-c default_transaction_read_only=on"
@@ -99,10 +106,112 @@ def adopt_staging_app_environment():
     settings.ENVIRONMENT = "staging"
 
 
+# The SELECT-only ops role (docs/agent/ops_readonly_role_manifest.json, scripts/ops/readonly_role.sql).
+# A read runbook uses it when it is role-only in code (ROLE_ONLY_RUNBOOKS) or listed in the
+# STAGING_READONLY_RUNBOOKS variable. A selected runbook never falls back to the owner credential:
+# a missing secret refuses. The variable may widen the list; it cannot shrink ROLE_ONLY_RUNBOOKS,
+# and blanking it is not a rollback for a role-only runbook.
+READONLY_ROLE = "atlas_ops_ro"
+READONLY_USER_ENV = "STAGING_READONLY_PGUSER"
+READONLY_PASSWORD_ENV = "STAGING_READONLY_PGPASSWORD"
+READONLY_RUNBOOKS_ENV = "STAGING_READONLY_RUNBOOKS"
+ROLE_ONLY_RUNBOOKS: frozenset[str] = frozenset()
+# Read runbooks that may move to the role: the plan's ten (G6 then G7) plus role-proof.
+# staging-state keeps the owner credential (it reads app_log_events free text). storage-rates,
+# fleet-vs-receipt and web-smoke read no database. Write runbooks and their dry runs never use the role.
+ROLE_ELIGIBLE_RUNBOOKS = frozenset({
+    "db-diagnostic", "connection-check", "verify-lossless", "snkr-page-check",
+    "snkr-refused-photos", "official-series-index", "bandai-label-evidence",
+    "official-images-status", "capture-batch-preview", "identity-proof-check",
+    "role-proof",
+})
+# role-proof always runs as the role (its purpose is to test the role).
+ALWAYS_ROLE_RUNBOOKS = frozenset({"role-proof"})
+MANIFEST_PATH = common.ROOT / "docs/agent/ops_readonly_role_manifest.json"
+DBNAME_CHILD = common.ROOT / "scripts/ops/railway_dbname.py"
+DBNAME_PATTERN = re.compile(r"[A-Za-z0-9_]{1,63}")
+# What the database-name child may see: enough to run the Railway CLI, never a database password.
+DBNAME_CHILD_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR",
+                    "RAILWAY_TOKEN", "STAGING_RAILWAY_TOKEN")
+
+_runbook: str | None = None
+_expected: "Expected | None" = None
+_credential_used: str | None = None
+
+
+@dataclass(frozen=True)
+class Expected:
+    """Who a connection must be: kind is "role" or "owner"."""
+    kind: str
+    user: str
+    database: str | None = None
+
+
+def set_runbook(name):
+    """run.py names the runbook before it starts; selection reads it."""
+    global _runbook
+    _runbook = name
+
+
+def listed_runbooks():
+    raw = os.environ.get(READONLY_RUNBOOKS_ENV, "")
+    names = {part.strip() for part in raw.split(",") if part.strip()}
+    unknown = names - ROLE_ELIGIBLE_RUNBOOKS
+    if unknown:
+        raise common.Refused(f"{READONLY_RUNBOOKS_ENV} names a runbook that may not use the read role")
+    return names
+
+
+def role_selected(runbook=None):
+    name = runbook if runbook is not None else _runbook
+    if name is None:
+        return False
+    return name in ROLE_ONLY_RUNBOOKS or name in ALWAYS_ROLE_RUNBOOKS or name in listed_runbooks()
+
+
+def credential_used():
+    """"role" or "owner" from the last identity check that passed, None before any."""
+    return _credential_used
+
+
+def database_name_from_railway(run=subprocess.run):
+    """The staging database name, read by a fixed child process (scripts/ops/railway_dbname.py).
+
+    The child gets an allowlisted environment and returns one identifier-shaped line. Anything
+    else refuses with a fixed message; the child's output is never printed."""
+    env = {name: os.environ[name] for name in DBNAME_CHILD_ENV if name in os.environ}
+    try:
+        result = run([sys.executable, str(DBNAME_CHILD)], env=env, capture_output=True, timeout=90,
+                     check=False)
+    except (OSError, subprocess.SubprocessError):
+        raise common.Refused("database name read failed; refused") from None
+    out = result.stdout.decode() if isinstance(result.stdout, bytes) else (result.stdout or "")
+    if result.returncode != 0 or not out.endswith("\n") or out.count("\n") != 1:
+        raise common.Refused("database name read failed; refused")
+    name = out[:-1]
+    if not DBNAME_PATTERN.fullmatch(name):
+        raise common.Refused("database name read failed; refused")
+    common.register_secret(name)
+    return name
+
+
 def resolve():
-    """(proxy, variables) for the pinned staging Postgres. Caller must clear variables."""
+    """(proxy, variables) for the pinned staging Postgres. Caller must clear variables.
+
+    On a role run the variables are the read role's, from the GitHub secrets, and the database
+    name from the child above; this process never reads the Postgres service's variables."""
+    global _expected
     import generate_staging_state as state
 
+    role = role_selected()
+    if role:
+        user = os.environ.get(READONLY_USER_ENV, "")
+        password = os.environ.get(READONLY_PASSWORD_ENV, "")
+        common.register_secret(password)
+        if not user or not password:
+            raise common.Refused("read role credential is not configured; refused, no fallback")
+        if user != READONLY_ROLE:
+            raise common.Refused("read role user is not the pinned role; refused, no fallback")
     state.staging_environment()
     adopt_staging_app_environment()
     proxies = state.railway(
@@ -110,9 +219,83 @@ def resolve():
         "{ domain proxyPort applicationPort } }")["tcpProxies"]
     if len(proxies) != 1 or proxies[0]["applicationPort"] != 5432:
         raise common.Refused("staging Postgres proxy is not uniquely identified")
+    if role:
+        database = database_name_from_railway()
+        variables = {"PGUSER": user, "PGPASSWORD": password, "PGDATABASE": database}
+        _expected = Expected("role", READONLY_ROLE, database)
+        return proxies[0], variables
     variables = state.service_variables(state.POSTGRES)
     common.register_secret(variables.get("PGPASSWORD"))
+    _expected = Expected("owner", variables.get("PGUSER") or "")
     return proxies[0], variables
+
+
+def expected_identity():
+    """The identity the last resolve() expects every connection it feeds to have."""
+    if _expected is None:
+        raise common.Refused("no credential resolved; refused")
+    return _expected
+
+
+def denied_tables():
+    tables = json.loads(MANIFEST_PATH.read_text())["tables"]
+    return sorted(name for name, entry in tables.items() if entry["class"] != "read")
+
+
+IDENTITY_SQL = "select current_user, session_user, current_database()"
+ROLE_FLAGS_SQL = (
+    "select r.rolsuper, r.rolcreaterole, r.rolcreatedb, r.rolreplication, r.rolbypassrls, "
+    "(select count(*) from pg_catalog.pg_auth_members m where m.member = r.oid) "
+    "from pg_catalog.pg_roles r where r.rolname = current_user"
+)
+# One round trip, no data: any readable denied relation or column, any write privilege in public.
+PRIVILEGE_SQL = (
+    "select "
+    "exists (select 1 from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace "
+    "join pg_catalog.pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped "
+    "where n.nspname = 'public' and c.relname = any(%s) "
+    "and has_column_privilege(c.oid, a.attnum, 'SELECT')), "
+    "exists (select 1 from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace "
+    "where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f') "
+    "and has_table_privilege(c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')), "
+    "has_schema_privilege('public', 'CREATE'), "
+    "has_database_privilege(current_database(), 'CREATE')"
+)
+IDENTITY_REFUSAL = "connected identity does not match the expected credential; refused"
+
+
+def owner_expected(variables):
+    """The owner identity for a connection built from the Postgres service's own variables."""
+    return Expected("owner", (variables or {}).get("PGUSER") or "")
+
+
+def assert_expected_user(connection, expected, *, rollback=True, identity_only=False):
+    """Refuse unless this connection is exactly the expected credential (every connect).
+
+    Role: current_user and session_user are the role, the database is the one Railway names, the
+    role has no elevated attribute or membership, and it can read no denied relation and write
+    nothing. Owner: current_user and session_user are the owner user. The message names no role."""
+    global _credential_used
+    if expected.kind not in ("owner", "role"):
+        raise common.Refused(IDENTITY_REFUSAL)
+    current, session, database = connection.execute(IDENTITY_SQL).fetchone()
+    if current != expected.user or session != current:
+        raise common.Refused(IDENTITY_REFUSAL)
+    if expected.kind == "role":
+        if database != expected.database:
+            raise common.Refused(IDENTITY_REFUSAL)
+    if expected.kind == "role" and not identity_only:
+        # identity_only: role-proof itself, which reports attributes and privileges as test results.
+        flags = connection.execute(ROLE_FLAGS_SQL).fetchone()
+        if flags is None or any(flags[:5]) or flags[5] != 0:
+            raise common.Refused(IDENTITY_REFUSAL)
+        privileges = connection.execute(PRIVILEGE_SQL, (denied_tables(),)).fetchone()
+        if any(privileges):
+            raise common.Refused(IDENTITY_REFUSAL)
+    if rollback:
+        # A caller inside its own transaction (rollback=False) keeps it; the reads above changed nothing.
+        connection.rollback()
+    _credential_used = expected.kind
 
 
 def verify(connection, guard=None):
@@ -136,6 +319,7 @@ def connection(row_factory=None, statement_timeout_ms=60000):
     from psycopg.rows import dict_row
 
     proxy, variables = resolve()
+    expected = expected_identity()
     try:
         kwargs = connect_kwargs(proxy, variables, statement_timeout_ms)
     finally:
@@ -149,6 +333,7 @@ def connection(row_factory=None, statement_timeout_ms=60000):
     finally:
         kwargs.clear()
     conn.read_only = True
+    assert_expected_user(conn, expected)
     verify(conn)
     conn.row_factory = row_factory or dict_row
     return conn
