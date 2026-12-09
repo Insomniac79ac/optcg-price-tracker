@@ -175,11 +175,23 @@ def owner_connection():
 
 
 def fingerprint(conn):
+    """The staging fingerprint on the writable owner connection.
+
+    Its first check wants a read-only session, so the connection is made read-only for the check
+    only, then put back. psycopg changes read_only only outside a transaction, so each switch has
+    a rollback before it; execute() needs the original writable setting afterwards."""
     import staging_db_read_check as guard
 
-    checks = guard.evaluate(guard.collect_facts(conn), guard.expected_revisions_from_repo(str(common.ROOT)))
-    failed = [c.name for c in checks if not c.ok]
+    expected = guard.expected_revisions_from_repo(str(common.ROOT))
     conn.rollback()
+    previous = conn.read_only
+    conn.read_only = True
+    try:
+        checks = guard.evaluate(guard.collect_facts(conn), expected)
+    finally:
+        conn.rollback()
+        conn.read_only = previous
+    failed = [c.name for c in checks if not c.ok]
     if failed:
         raise common.Refused("staging database fingerprint failed: " + ", ".join(failed))
 
