@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "target": "staging",
-  "mission": "Yuyu-Tei capture text (owner t973u L878, CEO approval L906 R2, review cleared 4 Dec). (1) Captured page text (html, title, final URL) is normalized at capture with the same helper as the SNKRDUNK collector: each lone UTF-16 surrogate, which cannot be stored as text, becomes U+FFFD; the count, up to 16 offsets with code points and the sha256 of the original go in the collector log line for that page. Nothing else is cleaned, trimmed or replaced. A test compares the two copies of the helper and its constants and fails if they drift. (2) A parsed listing row whose text cannot be stored is dropped and counted under the fixed token unencodable_listing_text, with no row text; the slug is then marked incomplete, so no product count from that slug is read as a total and no candidate from it reads as unique. A dropped row is never read as delisted. (3) Free-text error fields in Yuyu-Tei collector logs and failure reasons are capped and escaped, with the error class beside them. No except clause changes. AMBER collector release of the 9 Yuyu-Tei shards only: draft PR, Claude checks it, the owner marks it Ready in a 14:00 to 03:00 MYT slot.",
+  "mission": "Yuyu-Tei capture text (owner t973u, 2026-12-02 07:04 MYT; owner t1223u point 3, 2026-12-10 13:58 MYT). (1) Captured page text (html, title, final URL) is normalized at capture with the same helper as the SNKRDUNK collector: each lone UTF-16 surrogate, which cannot be stored as text, becomes U+FFFD; the count, up to 16 offsets with code points and the sha256 of the original go in the collector log line for that page. Nothing else is cleaned, trimmed or replaced. A test compares the two copies of the helper and its constants and fails if they drift. (2) A parsed listing row whose text cannot be stored is dropped and counted under the fixed token unencodable_listing_text, with no row text; the slug is then marked incomplete, so no product count from that slug is read as a total and no candidate from it reads as unique. A dropped row is never read as delisted. (3) Free-text error fields in Yuyu-Tei collector logs and failure reasons are capped and escaped, with the error class beside them. No except clause changes. AMBER collector release of the 9 Yuyu-Tei shards only: draft PR, Claude checks it, the owner marks it Ready in a 14:00 to 03:00 MYT slot.",
   "classification": "AMBER",
   "red_decisions": {
     "ambiguous_approval": false,
@@ -55,7 +55,7 @@
         "No new route. No extra source request."
       ],
       "dependencies": [
-        "staging at 79741b08 plus #329 (hang step 1) delivered first, in the owner's order; #329 shares no files and releases no collector. #323 (draft) shares no files and waits behind this."
+        "Based on staging 35b1fa8d. No open PR has to merge first."
       ],
       "deployment_impact": "Each Yuyu-Tei shard is re-uploaded on the merge commit in its own slot, with automatic rollback to the deployment captured before upload. snkrdunk-collector is not released. Must start 06:00-22:59 UTC; team rule: collector deliveries only 14:00 to 03:00 MYT. No API change, no schema change, no new variable or secret.",
       "database_writes": 0,
