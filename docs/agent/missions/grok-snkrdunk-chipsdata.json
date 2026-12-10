@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "mission": "SNKRDUNK product pages carry their condition chips as a prop of the variant picker inside the Next.js Flight stream (self.__next_f.push, chipsData) instead of the React Query size-chips push, seen live on 2026-12-10 between 01:34Z and 07:30Z. Since then every product capture ends prices_not_loaded (condition_prices:not_seen) and writes nothing. embedded_size_chips() now also reads the chipsData prop of the props object whose apparelId is this product, from the pushed Flight strings joined in order, and applies the same per-chip checks (one label each, a positive integer price exactly when listed) and the same agreement check against the rendered chips (confirm_embedded_prices). Two such props for one product are refused as ambiguous; another product's chips are ignored. The React Query push still wins when present, and the network wait stays the fallback. Evidence gains embedded_form flight_chips_data. No change to extraction, grade rules, identity or what counts as a price. AMBER collector release of snkrdunk-collector only: draft PR, the owner marks it Ready in a 14:00 to 03:00 MYT slot.",
+  "classification": "AMBER",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "services/snkrdunk_collector/snkrdunk_collector/browser.py"
+      ],
+      "effects": [
+        "application",
+        "infrastructure"
+      ],
+      "reason": "SNKRDUNK collector runtime: read the embedded condition chips from the Flight chipsData prop when the React Query push is absent, with the same validation and rendered-chip agreement. Collector release of snkrdunk-collector."
+    },
+    {
+      "files": [
+        "services/snkrdunk_collector/tests/test_embedded_flight_chips.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Flight chips read without the price wait and extracted as grade A; a row split across two pushes; another product's chips ignored; rendered and embedded chips must agree; unusable chips refused; two props for one product refused; the React Query push still wins."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "snkrdunk-collector (one staging collector)"
+      ],
+      "routes": [
+        "No new route. No extra source request: a capture that finds the embedded chips skips the 15 s wait for a request that no longer comes."
+      ],
+      "dependencies": [
+        "staging at 35b1fa8d; no open PR must merge first and none shares a file with this one."
+      ],
+      "deployment_impact": "snkrdunk-collector is re-uploaded on the merge commit with automatic rollback to the deployment captured before upload. Must start 06:00-22:59 UTC; team rule: collector deliveries only 14:00 to 03:00 MYT. No Yuyu-Tei shard, API, schema, variable or secret change.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 30
+    },
+    "recovery": {
+      "artifact": "35b1fa8d",
+      "procedure": "The rollout captures the collector's live deployment before upload and restores it on failure; recovery_deployment_id is the live deployment read from Railway on 2026-12-10 (created 2026-12-07 23:31Z). Code: native revert PR with its own mission file. Rows written after the change are ordinary captures; no data repair is needed after a revert.",
+      "trigger": "The collector failing after release, product captures still ending prices_not_loaded on pages that show prices, or any embedded_dom_mismatch rise in the post-release due runs.",
+      "backup": "Not applicable: no schema change and no row written by this PR.",
+      "validation": [
+        "services/snkrdunk_collector/tests"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "services/snkrdunk_collector/snkrdunk_collector/browser.py"
+      ],
+      "observation_window": "Delivery verify, including natural collector receipts on the merge commit. Then the next SNKRDUNK due run read back from the collector log (product_result normal_page with captures written), a staging-state run showing SNKRDUNK transient failures falling, and the version-record follow-up (docs/agent/STAGING_FLEET.json, snkr_component) merged before anything else is armed."
+    }
+  },
+  "deployment_verification": {
+    "snkr_component": "merge",
+    "collector_services": [
+      {
+        "name": "snkrdunk-collector",
+        "service_id": "2d7ab69b-ec1f-4c66-8da1-9c8769a6d14a",
+        "recovery_deployment_id": "0c5f1389-9280-42c6-87b2-fb35c5339515"
+      }
+    ]
+  },
+  "diff_sha256": "49ed73b13ea732dfab47173bb6059f606228298dbebefbc645c3f95d6addb6e2"
+}
