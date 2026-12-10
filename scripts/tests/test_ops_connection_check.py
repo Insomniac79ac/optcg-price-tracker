@@ -31,9 +31,14 @@ class ConnectionCheck(unittest.TestCase):
         resolve = mock.patch.object(ops_db, "resolve", return_value=(proxy, variables))
         kwargs = mock.patch.object(ops_db, "connect_kwargs", side_effect=_connect_kwargs)
         fingerprint = mock.patch.object(ops_db, "verify", side_effect=verify)
-        with tempfile.TemporaryDirectory() as tmp, resolve, kwargs, fingerprint, \
-                mock.patch.object(connection_check, "_open", connect):
+        expected = ops_db.Expected("owner", "u")
+        identity = mock.patch.object(ops_db, "expected_identity", return_value=expected)
+        self.asserted = mock.patch.object(ops_db, "assert_expected_user")
+        with tempfile.TemporaryDirectory() as tmp, resolve, kwargs, fingerprint, identity, \
+                self.asserted as asserted, mock.patch.object(connection_check, "_open", connect):
             result = connection_check.run(Path(tmp))
+            # Every connect is identity-checked against what resolve() expects.
+            asserted.assert_called_once_with(conn, expected)
             written = json.loads((Path(tmp) / "connection-check.json").read_text())
         return result, written, opened, conn, variables
 
@@ -83,6 +88,7 @@ class ConnectionCheck(unittest.TestCase):
         proxy = {"domain": "example.invalid", "proxyPort": 1}
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(ops_db, "resolve", return_value=(proxy, variables)), \
+                mock.patch.object(ops_db, "expected_identity", return_value=ops_db.Expected("owner", "u")), \
                 mock.patch.object(ops_db, "connect_kwargs", side_effect=_connect_kwargs), \
                 mock.patch.object(connection_check, "_open", connect):
             with self.assertRaises(common.Refused) as raised:

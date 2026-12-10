@@ -38,6 +38,7 @@ file contains a known secret value.
 | `bandai-label-evidence` | none | Fresh evidence for SNKRDUNK product labels (owner 2026-11-03): Bandai's JP and Asia-EN series pickers and every coded OP/EB/PRB series page (about 50 requests, 2 s apart, collector fetcher with honest User-Agent, stops on 401/403/429/451); per code the Asia-EN title and whether JP and Asia-EN list the same cards; per stored SNKRDUNK label, checks 1 and 2 of `release_product_aliases.py`'s evidence standard. Label rows are added by a reviewed PR from these facts. No DB write, no price-source request | `bandai-label-evidence.json` |
 | `snkr-refused-photos` | none | The exact photo behind each blocked SNKRDUNK artwork refusal (owner 2026-11-04, plan B): the page the collector stored at the refusal, decoded offline, through the collector's own `find_main_product_image`. Per item: mapping, print, listing, work, refusal time and photo URL (or the reason none was read). The input owner photo confirmations are bound to. No source request, no write | `snkr-refused-photos.json` |
 | `connection-check` | none | `scripts/ops/connection_check.py` (owner t792u item 4): whether the staging database session is encrypted, with protocol and cipher, then the read-only fingerprint reported separately, so a failing fingerprint never hides the encryption result. Driver errors by class only; never a host, port, user, password or connection string. No write | `connection-check.json` |
+| `role-proof` | none | `scripts/ops/role_proof.py`: always connects as the SELECT-only ops role and reports test ids P0 to P7 with PASS or FAIL, booleans, counts and SQLSTATEs only (no row, no error text, no host, user or database name). Each dispatch needs the owner's go; Claude dispatches. see private review | `role-proof.json` |
 | `fleet-vs-receipt` | `receipt` (comma-separated committed receipts; empty = PR #103 then PR #173 rollouts) | All 10 collectors, each against the newest receipt that deployed it: live deployment, status, exact-commit marker, image digest, cron and deployment records after that receipt | `fleet-vs-receipt.json` |
 | `official-images-status` | - | Last 5 `official-images-mirror` runs and the `check_official_images` database check (no R2 or Bandai request) | `official-images-status.json` |
 | `db-diagnostic` | `diagnostic` (file name), optional `print_ids` | One reviewed SQL file from `scripts/diagnostics/` | `diagnostic-<name>.json` |
@@ -68,6 +69,15 @@ and per-release count drift. Evidence for the frozen-membership fix (owner plan 
 Nothing here is collector-affecting or a write, so no quiet window applies.
 
 ## Write runbooks (`ops-write`)
+
+`readonly-role` (`scripts/ops/readonly_role.py`, `scripts/ops/readonly_role.sql`): creates, disables or drops the
+SELECT-only ops role with fixed SQL; `scope` is the mode (`create`, `disable`, `drop`). The dry run reports
+pre-flight booleans and counts, whether the database name read from Railway matches the connected database,
+and the plan SHA-256; `apply=true` needs that SHA-256 in `expected_sha256` (shown in the run name) and refuses
+on any unexpected pre-flight value. The table list is `docs/agent/ops_readonly_role_manifest.json`. Which read
+runbooks use the role: `scripts/ops/db.py` (`ROLE_ONLY_RUNBOOKS`, `role-proof`) plus the `staging-delivery`
+variable `STAGING_READONLY_RUNBOOKS`; a selected runbook with a missing secret refuses and never falls back.
+Claude dispatches the dry run and the apply on the owner's go. see private review
 
 `enqueue-remaining-50` (PR #116 tool `scripts/yuyu_identity_capture_enqueue.py`):
 

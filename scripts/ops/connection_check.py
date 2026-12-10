@@ -41,6 +41,7 @@ def run(out_dir):
     from generate_staging_state import db_failure_class
 
     proxy, variables = ops_db.resolve()
+    expected = ops_db.expected_identity()
     try:
         kwargs = ops_db.connect_kwargs(proxy, variables)  # sslmode floor: require
     finally:
@@ -56,6 +57,8 @@ def run(out_dir):
     connection.read_only = True
 
     try:
+        # Every connect: exactly the expected credential (the read role when selected), or refused.
+        ops_db.assert_expected_user(connection, expected)
         try:
             tls = _encryption(connection)
             connection.rollback()

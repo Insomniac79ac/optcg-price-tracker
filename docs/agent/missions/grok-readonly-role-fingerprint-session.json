@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "mission": "The readonly-role runbook's staging database fingerprint now runs on a session set to read-only for the check and put back afterwards, outside any transaction, so the next statement runs on the connection's original setting. The same pattern as apply_migration.py. Adds unit tests that run the real fingerprint (not patched out) offline and on Postgres, and a test that fails if the session is left read-only before execute. No credential, grant, secret, workflow, API, collector or schema change. Owner approval is under security_or_secrets_policy only. see private review",
+  "classification": "RED",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": true,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "owner_approvals": {
+    "security_or_secrets_policy": "https://github.com/Insomniac79ac/content-pipeline/blob/762c7b4455048a367e7cf517fbd2d9bb06bd4308/ops/decisions.md#L450"
+  },
+  "impacts": [
+    {
+      "files": [
+        "scripts/ops/readonly_role.py"
+      ],
+      "effects": [
+        "infrastructure"
+      ],
+      "reason": "fingerprint() switches the owner connection to read-only for the schema check and restores the previous setting in a finally block, with a rollback before each switch. The checks, their order and the refusal message are unchanged; execute() and run() are unchanged."
+    },
+    {
+      "files": [
+        "scripts/tests/test_ops_readonly_role_runbook.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Offline tests of the real fingerprint with a connection that enforces psycopg's rule on read_only, real-Postgres tests of the real fingerprint on a writable connection, and a test that the session is writable for the statement that follows."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "Staging Postgres sessions opened by the readonly-role runbook"
+      ],
+      "routes": [
+        "ops-write readonly-role runbook, dry run and apply"
+      ],
+      "dependencies": [
+        "staging at 2c992473 or later"
+      ],
+      "deployment_impact": "No API, website, collector or schema change. changed_runtime_inputs is empty for snkrdunk and yuyutei (import-graph). RED: owner hand merge, no staging-automerge delivery; the push-triggered Verify staging merge runs after it. see private review",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 30
+    },
+    "recovery": {
+      "artifact": "2c992473648d55aa62c5114f7ab26b7b3ec8b80c",
+      "procedure": "Native revert PR of this merge with its own docs/agent/missions/<name>.json, through the same route and hand merge.",
+      "trigger": "The readonly-role dry run or Verify staging merge reports a fingerprint or session failure after this merge.",
+      "backup": "Not applicable: no schema or row change.",
+      "validation": [
+        "scripts/tests/test_ops_readonly_role_runbook.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "scripts/verify_staging_delivery.py"
+      ],
+      "observation_window": "see private review"
+    }
+  },
+  "diff_sha256": "599dda8324fe860d468bad934797a704b40b51496752dd27d6f02439b73783bb"
+}

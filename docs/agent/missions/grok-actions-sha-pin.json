@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "mission": "Pin every GitHub Actions uses: in .github/workflows to the full commit SHA its current major tag points at, with the tag as a trailing comment, and add a guard test that refuses an unpinned uses:. 43 lines in 5 workflow files, 4 first-party actions: actions/checkout v4.4.0 (11d5960a), actions/setup-python v5.6.0 (a26af69b), actions/setup-node v4.4.0 (49933ea5), actions/upload-artifact v4.6.2 (ea165f8d). Each is the newest release in the major tag the workflows already use and the major tag points at exactly that commit today, so the code that runs does not change; a later move of the tag can no longer change it. No version, input, with:, permissions, trigger or job change. CEO approval L1030 and 13:41 6 Dec (AMBER, build supply chain so DATA lane per owner t397u); hold-for-owner, the owner merges by hand. Not a collector release: changed_runtime_inputs is empty for both collectors.",
+  "target": "staging",
+  "classification": "AMBER",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/ops-readonly.yml",
+        ".github/workflows/ops-write.yml",
+        ".github/workflows/staging-delivery.yml",
+        ".github/workflows/staging-verify.yml"
+      ],
+      "effects": [
+        "infrastructure"
+      ],
+      "reason": "Only uses: lines change (ci.yml 25, ops-readonly.yml 4, ops-write.yml 6, staging-delivery.yml 4, staging-verify.yml 4): actions/<name>@<major> becomes actions/<name>@<40-hex sha> # <tag>. The SHA is the commit the major tag resolves to on 6 Dec 2026, so the steps run the same action code as before. No other line, job, step, secret, permission or delivery logic change. No collector rollout, Railway deploy, migration or fleet edit."
+    },
+    {
+      "files": [
+        "scripts/tests/test_ops_workflow_action_pins.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Guard test, run by the existing agent-state-tests step that discovers scripts/tests/test_ops_*.py (no ci.yml step added). Fails when any uses: under .github/workflows or .github/actions is not a 40-hex lowercase SHA with a # vX.Y.Z comment; ./ local paths allowed; docker:// needs an @sha256 digest. Planted cases prove it refuses a major tag, short SHAs, a branch, uppercase or 41-hex refs, quoted forms and a missing tag comment."
+    },
+    {
+      "files": [
+        "scripts/tests/test_staging_verify_head.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "The verify-head workflow test finds the checkout step by the 'actions/checkout@' prefix, not a fixed tag, so pinning that uses: line to a commit SHA does not break the lookup. The test still asserts that checkout's with.ref is the expected_sha-or-github.sha expression."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "GitHub Actions runners for every workflow job (same action code, referenced by commit SHA)"
+      ],
+      "routes": [
+        "None new"
+      ],
+      "dependencies": [
+        "staging at c2c83ac5f8fee40989d8421aaee43b3f05528f2b or later",
+        "no other delivery running when the owner merges; hand-merged (hold-for-owner)"
+      ],
+      "deployment_impact": "Workflow action references only. No collector rollout, no Railway deployment, no RAW migration, no fleet change. changed_runtime_inputs for snkrdunk and yuyutei: empty.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 20
+    },
+    "recovery": {
+      "artifact": "c2c83ac5f8fee40989d8421aaee43b3f05528f2b",
+      "procedure": "Native revert PR of this merge with its own docs/agent/missions/<name>.json. The workflows return to the major tags.",
+      "trigger": "A workflow step fails because a pinned action cannot be fetched or behaves differently from the major tag run before the merge.",
+      "backup": "Not applicable: no schema or row change.",
+      "validation": [
+        "scripts/tests/test_ops_workflow_action_pins.py",
+        "scripts/tests/test_staging_policy.py",
+        "scripts/tests/test_staging_verify_head.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/staging-verify.yml"
+      ],
+      "observation_window": "CI on the PR head runs every pinned job; after the owner hand-merges, the push-triggered Verify staging merge runs the pinned staging-verify.yml."
+    }
+  },
+  "diff_sha256": "b719151307ef403e46427ad131f224794c6b41c75d58ae799ceb8fccb26f6282"
+}

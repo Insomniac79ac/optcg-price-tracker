@@ -1,0 +1,288 @@
+{
+  "role": "atlas_ops_ro",
+  "schema": "public",
+  "alembic_head": "e216c1c45131",
+  "rule": "Every table in the schema has exactly one class. Only class read gets a table grant; read_via_view gets SELECT on its view only; deny classes get nothing. A new table fails CI until it is classified here.",
+  "view": {
+    "name": "ops_ro_app_log_summary",
+    "base_table": "app_log_events"
+  },
+  "tables": {
+    "alembic_version": {
+      "class": "read",
+      "reason": "schema revision, read by the fingerprint and the diagnostics"
+    },
+    "alert_events": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "alert_rules": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "analytics_digest_reports": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "app_log_events": {
+      "class": "read_via_view",
+      "reason": "counts and sizes only through the admin-owned view ops_ro_app_log_summary; free-text columns are never granted"
+    },
+    "canonical_cards": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "card_aliases": {
+      "class": "deny_unused",
+      "reason": "no ops-readonly path reads it; not granted until a reviewed change needs it"
+    },
+    "card_pirate_index_points": {
+      "class": "deny_unused",
+      "reason": "no ops-readonly path reads it; not granted until a reviewed change needs it"
+    },
+    "card_print_image_assets": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "card_prints": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "card_tags": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "cards": {
+      "class": "deny_unused",
+      "reason": "no ops-readonly path reads it; not granted until a reviewed change needs it"
+    },
+    "collection_entries": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "collection_entry_events": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "collection_item_groups": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "collection_item_tags": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "collection_items": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "collection_value_points": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "collector_activity_events": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "collector_groups": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "collector_notes": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "collector_tags": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "dashboard_preferences": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "file_jobs": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "freshness_attempts": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "freshness_price_states": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "freshness_work": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "grading_submissions": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "import_validation_reports": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "job_locks": {
+      "class": "deny_unused",
+      "reason": "no ops-readonly path reads it; not granted until a reviewed change needs it"
+    },
+    "market_index_snapshot_completions": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "market_index_snapshots": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "market_index_splice_snapshots": {
+      "class": "deny_unused",
+      "reason": "no ops-readonly path reads it; not granted until a reviewed change needs it"
+    },
+    "market_index_splices": {
+      "class": "deny_unused",
+      "reason": "no ops-readonly path reads it; not granted until a reviewed change needs it"
+    },
+    "market_intelligence_reports": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "market_report_digest_sends": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "market_signal_events": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "market_value_membership_prints": {
+      "class": "deny_unused",
+      "reason": "no ops-readonly path reads it; not granted until a reviewed change needs it"
+    },
+    "market_value_membership_releases": {
+      "class": "deny_unused",
+      "reason": "no ops-readonly path reads it; not granted until a reviewed change needs it"
+    },
+    "market_value_memberships": {
+      "class": "deny_unused",
+      "reason": "no ops-readonly path reads it; not granted until a reviewed change needs it"
+    },
+    "market_value_points": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "market_workflow_runs": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "portfolio_valuation_snapshots": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "price_observations": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "price_refresh_runs": {
+      "class": "deny_unused",
+      "reason": "no ops-readonly path reads it; not granted until a reviewed change needs it"
+    },
+    "raw_snapshot_dictionaries": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "raw_snapshots": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "release_product_aliases": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "release_products": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "saved_views": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "search_history": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "snkrdunk_candidates": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "snkrdunk_discovery_runs": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "source_card_mappings": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "source_collection_attempts": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "source_dispatch_budgets": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "source_mapping_proposal_alternatives": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "source_mapping_proposal_groups": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "source_product_groups": {
+      "class": "deny_unused",
+      "reason": "no ops-readonly path reads it; not granted until a reviewed change needs it"
+    },
+    "source_product_variants": {
+      "class": "deny_unused",
+      "reason": "no ops-readonly path reads it; not granted until a reviewed change needs it"
+    },
+    "source_products": {
+      "class": "deny_unused",
+      "reason": "no ops-readonly path reads it; not granted until a reviewed change needs it"
+    },
+    "source_variant_renderings": {
+      "class": "deny_unused",
+      "reason": "no ops-readonly path reads it; not granted until a reviewed change needs it"
+    },
+    "sources": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "user_preferences": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "users": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "watchlist_entries": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "wishlist_items": {
+      "class": "deny_user",
+      "reason": "user, collection, notification or portfolio data; never granted"
+    },
+    "yuyutei_candidates": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    },
+    "yuyutei_discovery_runs": {
+      "class": "read",
+      "reason": "public catalogue, source or pipeline state read by the ops-readonly diagnostics and runbooks"
+    }
+  }
+}

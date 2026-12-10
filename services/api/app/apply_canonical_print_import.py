@@ -37,19 +37,21 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from contextlib import ExitStack
 from pathlib import Path
-
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
 
 from app.services.canonical_import_apply import (
     ALLOWED_APPLY_ENVIRONMENTS,
     REFUSED_APPLY_ENVIRONMENTS,
+    ApplyAborted,
     ApplyPinning,
     ApplyRunFailed,
     CanonicalImportApplier,
     current_counts,
     db_revision,
+    import_session,
+    importer_engine,
+    refusal_report,
 )
 from app.services.print_import_planner import plan_entries
 from app.services.snapshot_planner_input import (
@@ -175,8 +177,23 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {'mode':<24} {'APPLY' if args.apply else 'dry-run (no writes)'}")
         print(f"  {'environment':<24} {environment or '<unset>'}")
 
-    engine = create_engine(args.database_url)
-    with Session(engine) as session:
+    engine = importer_engine(args.database_url, apply=args.apply)
+    with ExitStack() as opened:
+        try:
+            session = opened.enter_context(import_session(engine, apply=args.apply))
+        except ApplyAborted as exc:
+            refused = refusal_report(
+                exc,
+                snapshot_identity=snapshot.identity,
+                source_catalogue=args.source_catalogue,
+                environment=environment,
+            )
+            print(json.dumps(refused.to_dict(), indent=2, ensure_ascii=False))
+            print(
+                f"\nROLLED BACK: {refused.rollback_reason} - {refused.rollback_detail}",
+                file=sys.stderr,
+            )
+            return EXIT_FAILED
         plan = plan_entries(
             session,
             snapshot.entries,
