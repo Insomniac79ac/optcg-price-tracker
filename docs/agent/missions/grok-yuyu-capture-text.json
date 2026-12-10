@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "mission": "Yuyu-Tei capture text (owner t973u, 2026-12-02 07:04 MYT; owner t1223u point 3, 2026-12-10 13:58 MYT). (1) Captured page text (html, title, final URL) is normalized at capture with the same helper as the SNKRDUNK collector: each lone UTF-16 surrogate, which cannot be stored as text, becomes U+FFFD; the count, up to 16 offsets with code points and the sha256 of the original go in the collector log line for that page. Nothing else is cleaned, trimmed or replaced. A test compares the two copies of the helper and its constants and fails if they drift. (2) A parsed listing row whose text cannot be stored is dropped and counted under the fixed token unencodable_listing_text, with no row text; the slug is then marked incomplete, so no product count from that slug is read as a total and no candidate from it reads as unique. A dropped row is never read as delisted. (3) Free-text error fields in Yuyu-Tei collector logs and failure reasons are capped and escaped, with the error class beside them. No except clause changes. AMBER collector release of the 9 Yuyu-Tei shards only: draft PR, Claude checks it, the owner marks it Ready in a 14:00 to 03:00 MYT slot.",
+  "classification": "AMBER",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "services/yuyutei_collector/yuyutei_collector/browser.py",
+        "services/yuyutei_collector/yuyutei_collector/collect.py",
+        "services/yuyutei_collector/yuyutei_collector/discover.py",
+        "services/yuyutei_collector/yuyutei_collector/discovery.py",
+        "services/yuyutei_collector/yuyutei_collector/discovery_probe.py",
+        "services/yuyutei_collector/yuyutei_collector/due_discovery.py",
+        "services/yuyutei_collector/yuyutei_collector/recovery.py"
+      ],
+      "effects": [
+        "application",
+        "infrastructure"
+      ],
+      "reason": "Yuyu-Tei collector runtime: normalize captured text with evidence, drop and count listing rows that cannot be stored and mark the slug incomplete, capped and escaped log and failure text with the error class. Collector release of the 9 Yuyu-Tei shards; SNKRDUNK runtime inputs unchanged."
+    },
+    {
+      "files": [
+        "services/yuyutei_collector/tests/test_capture_text_normalization.py",
+        "services/yuyutei_collector/tests/test_failure_isolation.py",
+        "scripts/tests/test_capture_text_helper_parity.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Normalization cases, log lines never raise, a dropped row is counted and makes the slug incomplete, the failure reason path is escaped and capped, no error text formatted outside the capped helper, and the two helper copies match by AST."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "9 staging Yuyu-Tei collector shards (sequential CI release)"
+      ],
+      "routes": [
+        "No new route. No extra source request."
+      ],
+      "dependencies": [
+        "Based on staging 35b1fa8d. No open PR has to merge first."
+      ],
+      "deployment_impact": "Each Yuyu-Tei shard is re-uploaded on the merge commit in its own slot, with automatic rollback to the deployment captured before upload. snkrdunk-collector is not released. Must start 06:00-22:59 UTC; team rule: collector deliveries only 14:00 to 03:00 MYT. No API change, no schema change, no new variable or secret.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 90
+    },
+    "recovery": {
+      "artifact": "79741b08",
+      "procedure": "The rollout captures each shard's live deployment before upload and restores it on failure; recovery_deployment_id rows are the live deployments read from Railway on 4 Dec 2026 before this PR (the 3 Dec release of #325). Code: native revert PR with its own mission file, redeploying the shards from the reverted code. Rows written under the normalization stay valid text after a revert; no data repair is needed.",
+      "trigger": "A shard failing after release, any rise in homepage, category or listing failures in collector logs, a rise in incomplete slugs on a healthy night, or a change in capture results on the post-release due runs.",
+      "backup": "Not applicable: no schema change and no row written by this PR.",
+      "validation": [
+        "services/yuyutei_collector/tests",
+        "scripts/tests/test_capture_text_helper_parity.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "services/yuyutei_collector/yuyutei_collector/browser.py",
+        "services/yuyutei_collector/yuyutei_collector/collect.py",
+        "services/yuyutei_collector/yuyutei_collector/discovery.py"
+      ],
+      "observation_window": "Delivery verify, including natural Yuyu-Tei collector receipts on the merge commit. Then one Yuyu-Tei due run and one discovery run read back from the run log, and 24 h of Yuyu-Tei logs with no new failure class. Then the version-record follow-up (docs/agent/STAGING_FLEET.json) merges before anything else is armed."
+    }
+  },
+  "deployment_verification": {
+    "yuyu_reader_component": "merge",
+    "collector_services": [
+      {
+        "name": "yuyutei-collector-shard-0",
+        "service_id": "6e39e82e-f73c-4eae-930c-7bf4dc7f2d67",
+        "recovery_deployment_id": "8dd5f760-0baf-4cdc-b87f-e7ca1ad93674"
+      },
+      {
+        "name": "yuyutei-collector-shard-1",
+        "service_id": "8912a70e-0bc3-4e2f-89dd-8fab56af5acd",
+        "recovery_deployment_id": "225e6c02-4c56-4c8c-842c-4307498270dc"
+      },
+      {
+        "name": "yuyutei-collector-shard-2",
+        "service_id": "0169974d-e181-4454-8a0d-65733a76cdb3",
+        "recovery_deployment_id": "c09f00fe-eca5-4c61-864b-4a05e2690d45"
+      },
+      {
+        "name": "yuyutei-collector-shard-3",
+        "service_id": "5150aeb3-108b-40ef-8091-7c796edb299a",
+        "recovery_deployment_id": "0c06812c-51ef-4576-a845-a48d3a574e11"
+      },
+      {
+        "name": "yuyutei-collector-shard-4-v2",
+        "service_id": "2f4b87da-369d-4b95-8341-0123e6c1c442",
+        "recovery_deployment_id": "f449c836-dbe0-42df-ba0b-894c9cbd6c1c"
+      },
+      {
+        "name": "yuyutei-collector-shard-5",
+        "service_id": "9666f7cb-516b-4bdd-a4dc-10ded8276b2e",
+        "recovery_deployment_id": "53fde4b9-48c6-4dc8-9b72-bacbb1b1059b"
+      },
+      {
+        "name": "yuyutei-collector-shard-6",
+        "service_id": "54051b0c-359d-47ec-8dcb-32535350c35f",
+        "recovery_deployment_id": "402effe4-4103-4539-82dd-b82b78e1d4bf"
+      },
+      {
+        "name": "yuyutei-collector-shard-7",
+        "service_id": "0eb249e7-ba9f-4d39-bdd4-802c0a23f9f3",
+        "recovery_deployment_id": "29026524-d016-4e79-867e-ddc89c22b972"
+      },
+      {
+        "name": "yuyutei-collector-shard-8",
+        "service_id": "f83b902e-f79c-49f4-a2f6-b13018be1926",
+        "recovery_deployment_id": "f4df80e3-5827-4ca2-8a0d-89d4bc66df61"
+      }
+    ]
+  },
+  "diff_sha256": "a147362a80cbfc11f6268399aebcadf4ce7736b650d5d2711fed7d4d08fe9855"
+}

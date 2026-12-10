@@ -16,6 +16,7 @@ import json
 from datetime import timedelta
 
 from app.services.freshness_integration import AdmissionStopped, Attempt, CaptureResult
+from yuyutei_collector.browser import log_text
 from app.services.source_recovery import (
     YUYU_PROBE_MAX_LEASE,
     claim_yuyu_probe,
@@ -91,7 +92,7 @@ def consume_planned_probe(session, source_id, *, runner, owner, lease, telemetry
             resumed = True
     except Exception as exc:  # noqa: BLE001 - fails closed: the pause stays
         session.rollback()
-        refusal = f"{type(exc).__name__}: {exc}"[:300]
+        refusal = log_text(f"{type(exc).__name__}: {exc}", 300)
     try:
         # One-shot either way: the probe is closed so it is never served again. A
         # challenge is marked on the probe itself, so the cool-down applies even
