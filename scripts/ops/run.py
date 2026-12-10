@@ -214,6 +214,18 @@ def _catalogue_import(args, out):
     return catalogue_import.run(out, apply=args.apply, scope=args.scope, expected_sha256=args.expected_sha256)
 
 
+def _role_proof(args, out):
+    from ops import role_proof
+    return role_proof.run(out)
+
+
+def _readonly_role(args, out):
+    from ops import readonly_role
+    if args.count is not None:
+        raise common.Refused("readonly-role takes no count: --scope is the mode (create, disable, drop)")
+    return readonly_role.run(out, mode=args.scope, apply=args.apply, expected_sha256=args.expected_sha256)
+
+
 # name: (kind, collector_affecting, handler). A write runbook runs only in ops-write.
 RUNBOOKS = {
     "staging-state": ("read", False, _staging_state),
@@ -237,6 +249,9 @@ RUNBOOKS = {
     # Whether the staging database session is encrypted (protocol and cipher) and, separately,
     # whether the read-only fingerprint passes (owner t792u item 4). No host, user or password.
     "connection-check": ("read", False, _connection_check),
+    # Proof that the SELECT-only ops role reads no user data (mode post): always the role,
+    # output is test ids, booleans, counts and SQLSTATEs only.
+    "role-proof": ("read", False, _role_proof),
     "enqueue-remaining-50": ("write", True, _enqueue),
     "approve-f1-batch": ("write", True, _approve_f1),
     "enqueue-capture-batch": ("write", True, _capture),
@@ -269,6 +284,9 @@ RUNBOOKS = {
     # Reopen SNKRDUNK artwork refusals the owner confirmed by photo (owner 2026-11-04, plan B):
     # collector-affecting (the collector re-checks every reopened item).
     "snkr-owner-requeue": ("write", True, _snkr_owner_requeue),
+    # The SELECT-only ops role (route B): create, disable or drop with fixed SQL, pre-flight facts
+    # in the dry run, apply locked to the plan SHA-256. No collector reads roles.
+    "readonly-role": ("write", False, _readonly_role),
 }
 
 
@@ -321,6 +339,9 @@ def preflight(args, now=None, read=gh_json):
             raise common.Refused("--print-ids is only for db-diagnostic")
         from ops import diagnostic
         diagnostic.parse_print_ids(print_ids)
+    if args.runbook == "readonly-role":
+        from ops import readonly_role
+        readonly_role.plan_text(args.scope)
     if args.runbook == "catalogue-import":
         from ops import catalogue_import
         catalogue_import.resolve_scope(args.scope, catalogue_import.load_scopes())
@@ -391,6 +412,8 @@ def main(argv=None):
             summary["status"] = "preflight-ok"
         else:
             args.out.mkdir(parents=True, exist_ok=True)
+            from ops import db as ops_db
+            ops_db.set_runbook(args.runbook if args.workflow == "ops-readonly" else None)
             result = RUNBOOKS[args.runbook][2](args, args.out)
             summary.update(status="ok", result=result)
             if isinstance(result, dict) and (result.get("ok") is False or result.get("all_match") is False
@@ -408,6 +431,13 @@ def main(argv=None):
         detail = f": {error}" if type(error).__name__ == "VerificationError" else ""
         summary.update(status="error", reason=f"{type(error).__name__}{detail} at {' < '.join(reversed(frames))}")
         code = 1
+    try:
+        from ops import db as ops_db
+        if ops_db.credential_used():
+            # From the identity check that passed on the connection, never from configuration.
+            summary["credential"] = ops_db.credential_used()
+    except Exception:  # noqa: BLE001 - the summary must still be written
+        pass
     summary["finished_at"] = common.now_utc().isoformat()
     if not args.preflight:
         common.write_json(args.out / "summary.json", summary)

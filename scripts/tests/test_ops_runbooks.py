@@ -223,6 +223,16 @@ class SecretsStayOut(unittest.TestCase):
             with self.assertRaises(common.Refused):
                 common.assert_clean(tmp)
 
+    def test_read_role_secret_names_are_in_secret_env_and_are_scanned(self):
+        self.assertIn("STAGING_READONLY_PGUSER", common.SECRET_ENV)
+        self.assertIn("STAGING_READONLY_PGPASSWORD", common.SECRET_ENV)
+        for name, value in (("STAGING_READONLY_PGUSER", "readonly-role-user-value"),
+                            ("STAGING_READONLY_PGPASSWORD", "readonly-role-password-value")):
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {name: value}):
+                (Path(tmp) / "x.txt").write_text(value)
+                with self.assertRaises(common.Refused):
+                    common.assert_clean(tmp)
+
     def test_annotations_escape_and_chunk(self):
         lines = run.annotations({"a": "50%\nx", "b": "y" * 7000})
         self.assertTrue(all(line.startswith("::notice title=ops-summary ") for line in lines))
@@ -1460,12 +1470,28 @@ class StagingStateSummary(unittest.TestCase):
         self.assertEqual(out["operational_health"]["snkrdunk"], "DEGRADED")
         self.assertEqual(out["operational_detail"]["snkrdunk"], {
             "reasons": ["backoff", "deadline_misses", "due_work_deficit"], "backoff": 56, "overdue": 137,
-            "refresh_failures_24h": {"transient_failure": {"attempts": 743, "latest": "2026-11-29T01:06:35Z"}}})
+            "refresh_failures_24h": {"transient_failure": {"attempts": 743, "latest": "2026-11-29T01:06:35Z"}},
+            "failure_classes_24h": {}, "execution_stops_24h": {}})
+
+    def test_detail_carries_failure_classes_and_execution_stops(self):
+        snapshot = self.snapshot([])
+        snapshot["operational_health"]["snkrdunk"] = {
+            "status": "DEGRADED", "reasons": ["transient"], "due_work": {"backoff": 3, "overdue": 0}}
+        snapshot["snkrdunk"] = {"due_work": {
+            "outcomes": [{"name": "snkrdunk", "kind": "refresh", "outcome": "transient_failure",
+                          "attempts": 3, "latest": "l"}],
+            "failure_classes_24h": {"homepage_error:UnicodeEncodeError": {"items": 3, "latest": "l"}},
+            "execution_stops_24h": {"repeated_local_error": 1, "work_bound": 4}}}
+        detail = staging_state.summary(snapshot, {"repository": {"sha": "h"}},
+                                       {"mission_actions": []})["operational_detail"]["snkrdunk"]
+        self.assertEqual(detail["failure_classes_24h"], {"homepage_error:UnicodeEncodeError": 3})
+        self.assertEqual(detail["execution_stops_24h"], {"repeated_local_error": 1, "work_bound": 4})
 
     def test_detail_is_empty_not_missing_when_the_snapshot_has_no_counts(self):
         out = staging_state.summary(self.snapshot([]), {"repository": {"sha": "h"}}, {"mission_actions": []})
         self.assertEqual(out["operational_detail"], {
-            "yuyu": {"reasons": [], "backoff": 0, "overdue": 0, "refresh_failures_24h": {}}})
+            "yuyu": {"reasons": [], "backoff": 0, "overdue": 0, "refresh_failures_24h": {},
+                     "failure_classes_24h": {}, "execution_stops_24h": {}}})
         self.assertEqual(out["operational_health"], {"yuyu": "HEALTHY"})
 
 

@@ -8,8 +8,10 @@ record_app_log/log_exception never raise - a logging failure (DB down,
 session error, ...) must never take down the caller's actual work. They
 also never touch the caller's own db session/transaction, so a log row
 survives even if the caller's transaction is later rolled back (e.g. a
-failed CSV import or backup restore) - each call opens and commits its own
-short-lived session.
+failed CSV import or backup restore). They never open a session at all:
+they sanitize, cap and enqueue, and one background writer
+(app.services.app_log_queue) writes the rows on its own one-connection
+engine. A full queue drops the row and counts it.
 
 Secrets never make it into a stored row: context_json is recursively
 sanitized (keys containing token/secret/password/key/authorization/cookie
@@ -20,6 +22,7 @@ so callers must not pass exception args that might contain them).
 
 from __future__ import annotations
 
+import json
 import logging
 import traceback as traceback_module
 from dataclasses import dataclass, field
@@ -29,8 +32,8 @@ from typing import Any
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.db import SessionLocal
 from app.models import AppLogEvent
+from app.services.app_log_queue import LogEntry, get_queue
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +49,10 @@ MAX_CONTEXT_STRING_LENGTH = 2000
 MAX_CONTEXT_LIST_ITEMS = 50
 MAX_CONTEXT_DEPTH = 6
 MAX_TRACEBACK_LENGTH = 8000
+MAX_CONTEXT_DICT_KEYS = 100
+MAX_CONTEXT_SERIALIZED_BYTES = 8 * 1024
+MAX_MESSAGE_LENGTH = 500
+TRUNCATED_MARKER = "[truncated]"
 
 
 def _is_secret_key(key: str) -> bool:
@@ -60,10 +67,13 @@ def sanitize_context(value: Any, *, _depth: int = 0) -> Any:
     if _depth > MAX_CONTEXT_DEPTH:
         return "[truncated: too deeply nested]"
     if isinstance(value, dict):
-        return {
-            str(k): (REDACTED_VALUE if _is_secret_key(str(k)) else sanitize_context(v, _depth=_depth + 1))
-            for k, v in value.items()
-        }
+        out = {}
+        for index, (k, v) in enumerate(value.items()):
+            if index >= MAX_CONTEXT_DICT_KEYS:
+                out[TRUNCATED_MARKER] = f"{len(value) - MAX_CONTEXT_DICT_KEYS} more keys"
+                break
+            out[str(k)] = REDACTED_VALUE if _is_secret_key(str(k)) else sanitize_context(v, _depth=_depth + 1)
+        return out
     if isinstance(value, list):
         truncated = len(value) > MAX_CONTEXT_LIST_ITEMS
         items = [sanitize_context(v, _depth=_depth + 1) for v in value[:MAX_CONTEXT_LIST_ITEMS]]
@@ -73,6 +83,41 @@ def sanitize_context(value: Any, *, _depth: int = 0) -> Any:
     if isinstance(value, str) and len(value) > MAX_CONTEXT_STRING_LENGTH:
         return value[:MAX_CONTEXT_STRING_LENGTH] + "...[truncated]"
     return value
+
+
+def _serialized_size(value: Any) -> int:
+    return len(json.dumps(value, default=str, ensure_ascii=False).encode("utf-8"))
+
+
+def cap_context_size(value: Any) -> Any:
+    """Caps the serialized size of an already sanitized context at
+    MAX_CONTEXT_SERIALIZED_BYTES: drops keys from the end and marks the
+    result as truncated. A non-dict that is still too large is replaced by
+    a marker."""
+    if value is None:
+        return None
+    try:
+        if _serialized_size(value) <= MAX_CONTEXT_SERIALIZED_BYTES:
+            return value
+    except (TypeError, ValueError):
+        return {TRUNCATED_MARKER: "context not serializable"}
+    if not isinstance(value, dict):
+        return {TRUNCATED_MARKER: "context too large"}
+    items = list(value.items())
+    while items:
+        items.pop()
+        candidate = dict(items)
+        candidate[TRUNCATED_MARKER] = True
+        if _serialized_size(candidate) <= MAX_CONTEXT_SERIALIZED_BYTES:
+            return candidate
+    return {TRUNCATED_MARKER: True}
+
+
+def cap_message(message: str) -> str:
+    text = str(message)
+    if len(text) > MAX_MESSAGE_LENGTH:
+        return text[:MAX_MESSAGE_LENGTH] + "...[truncated]"
+    return text
 
 
 def sanitize_traceback(tb: str | None) -> str | None:
@@ -105,36 +150,33 @@ def record_app_log(
     sanitized_context = sanitize_context(context) if context is not None else None
     sanitized_traceback = sanitize_traceback(traceback)
 
-    db = None
     try:
-        db = SessionLocal()
-        db.add(
-            AppLogEvent(
-                level=level,
-                service=service,
-                event_type=event_type,
-                message=message,
-                context_json=sanitized_context,
-                traceback=sanitized_traceback,
-                related_run_id=related_run_id,
-                related_entity_type=related_entity_type,
-                related_entity_id=related_entity_id,
-            )
+        entry = LogEntry(
+            level=level,
+            service=service,
+            event_type=event_type,
+            message=cap_message(message),
+            context_json=cap_context_size(sanitized_context),
+            traceback=sanitized_traceback,
+            related_run_id=related_run_id,
+            related_entity_type=related_entity_type,
+            related_entity_id=related_entity_id,
         )
-        db.commit()
+        source = None
+        if isinstance(sanitized_context, dict):
+            raw_source = sanitized_context.get("ip_hash")
+            source = raw_source if isinstance(raw_source, str) else None
+        get_queue().enqueue(entry, source=source)
     except Exception:
         logger.warning(
-            "record_app_log: failed to write app_log_events row "
-            "(level=%s service=%s event_type=%s message=%s) - logging via Python logger only.",
+            "record_app_log: failed to queue app_log_events row "
+            "(level=%s service=%s event_type=%s) - logging via Python logger only.",
             level,
             service,
             event_type,
-            message,
             exc_info=True,
         )
-    finally:
-        if db is not None:
-            db.close()
+
 
 
 def log_exception(

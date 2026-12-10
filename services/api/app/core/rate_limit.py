@@ -38,6 +38,7 @@ from starlette.responses import JSONResponse, Response
 
 from app.core.client_ip import PLATFORM_HEADER, UNVERIFIED, UNVERIFIED_KEY, ClientAddress, resolve_client
 from app.core.collector_token import verify_collector_token
+from app.services.app_log_queue import get_queue
 from app.services.app_logging import record_app_log
 from app.settings import settings
 
@@ -151,6 +152,11 @@ ALL_GROUPS: tuple[str, ...] = ("public_read", "collection_write", "admin", "impo
 
 # --- in-memory fixed-window counters -------------------------------------
 
+# Upper bound on keys held per group in the window counters and in the 429
+# log dedupe map; see RateLimiter.check and should_log_429.
+MAX_TRACKED_KEYS = 10_000
+OVERFLOW_KEY = "overflow"
+
 
 @dataclass
 class _WindowState:
@@ -166,6 +172,10 @@ class RateLimiter:
 
     def __init__(self) -> None:
         self._state: dict[str, dict[str, _WindowState]] = {g: {} for g in ALL_GROUPS}
+        # Window index at which each dict was last pruned for hitting its
+        # cap, so a full dict is scanned at most once per window.
+        self._pruned_state_window: dict[str, int] = {}
+        self._pruned_logged_window = -1
         # Tracks the last window_index a 429 was logged for, per (group, ip)
         # - caps app_log_events writes to at most one per route group/IP/
         # window instead of one per rejected request (see record repeated_429).
@@ -180,6 +190,16 @@ class RateLimiter:
 
         bucket = self._state[group]
         state = bucket.get(client_ip)
+        if state is None and len(bucket) >= MAX_TRACKED_KEYS:
+            if self._pruned_state_window.get(group) != window_index:
+                self._pruned_state_window[group] = window_index
+                for stale in [k for k, v in bucket.items() if v.window_index != window_index]:
+                    del bucket[stale]
+            if len(bucket) >= MAX_TRACKED_KEYS:
+                # Still full with live keys: new keys share one counter, so
+                # they stay limited together and the dict stays bounded.
+                client_ip = OVERFLOW_KEY
+                state = bucket.get(client_ip)
         if state is None or state.window_index != window_index:
             state = _WindowState(window_index=window_index, count=0)
             bucket[client_ip] = state
@@ -201,6 +221,15 @@ class RateLimiter:
         key = (group, client_ip)
         if self._last_logged_window.get(key) == window_index:
             return False
+        if key not in self._last_logged_window and len(self._last_logged_window) >= MAX_TRACKED_KEYS:
+            if self._pruned_logged_window != window_index:
+                self._pruned_logged_window = window_index
+                for stale in [k for k, v in self._last_logged_window.items() if v != window_index]:
+                    del self._last_logged_window[stale]
+            if len(self._last_logged_window) >= MAX_TRACKED_KEYS:
+                # Full: the per-key row is skipped; the per-group block
+                # counters and the summary row still record it.
+                return False
         self._last_logged_window[key] = window_index
         return True
 
@@ -221,6 +250,9 @@ class RateLimiter:
         """Test-only: clears all counters and 429-log dedupe state."""
         self._state = {g: {} for g in ALL_GROUPS}
         self._last_logged_window = {}
+        self._pruned_state_window = {}
+        self._pruned_logged_window = -1
+        _blocked.reset()
 
 
 @dataclass(frozen=True)
@@ -233,7 +265,126 @@ class RateLimitResult:
     window_index: int
 
 
+class BlockedRequestCounts:
+    """Blocked-request counters per group. Never dropped and never reset by
+    log queue pressure. Once per SUMMARY_WINDOW_SECONDS, for each group
+    that blocked requests in the window just ended, one rate_limit_summary
+    row (with the window's start time) goes to the audit lane of the
+    application log queue. The window is closed by the next block, by the
+    log queue's ticker once the window has ended (close_window(False)), or
+    at shutdown (close_window(True)), whichever comes first."""
+
+    SUMMARY_WINDOW_SECONDS = 60
+    MAX_DISTINCT = 1000
+    TOP_N = 3
+
+    def __init__(self, clock=time.time) -> None:
+        self._lock = threading.Lock()
+        self._clock = clock
+        self.reset()
+
+    def reset(self) -> None:
+        self._blocked_total = {g: 0 for g in ALL_GROUPS}
+        self._window_index = -1
+        self._window_blocked = {g: 0 for g in ALL_GROUPS}
+        self._window_keys: dict[str, dict[str, int]] = {g: {} for g in ALL_GROUPS}
+        self._window_capped = {g: False for g in ALL_GROUPS}
+
+    def record(self, group: str, log_key: str) -> None:
+        group = group if group in self._blocked_total else ALL_GROUPS[0]
+        window_index = int(self._clock() // self.SUMMARY_WINDOW_SECONDS)
+        summaries = None
+        with self._lock:
+            if window_index != self._window_index:
+                summaries = self._close_window_locked()
+                self._window_index = window_index
+            self._blocked_total[group] += 1
+            self._window_blocked[group] += 1
+            keys = self._window_keys[group]
+            if log_key in keys:
+                keys[log_key] += 1
+            elif len(keys) < self.MAX_DISTINCT:
+                keys[log_key] = 1
+            else:
+                self._window_capped[group] = True
+        if summaries:
+            _emit_rate_limit_summaries(summaries)
+        get_queue().ensure_writer()
+
+    def close_window(self, force: bool = False) -> list[dict]:
+        """Writes the summary of the open window once it has ended (or now,
+        with force). Called by the log queue's ticker and at shutdown, so
+        the last window of a burst does not wait for a later block."""
+        window_index = int(self._clock() // self.SUMMARY_WINDOW_SECONDS)
+        with self._lock:
+            if self._window_index < 0 or (not force and window_index == self._window_index):
+                return []
+            summaries = self._close_window_locked()
+        if summaries:
+            _emit_rate_limit_summaries(summaries)
+        return summaries
+
+    def _close_window_locked(self) -> list[dict]:
+        out = []
+        window_start = self._window_index * self.SUMMARY_WINDOW_SECONDS
+        for group in ALL_GROUPS:
+            blocked = self._window_blocked[group]
+            if not blocked:
+                continue
+            keys = self._window_keys[group]
+            top = sorted(keys.items(), key=lambda kv: (-kv[1], kv[0]))[: self.TOP_N]
+            out.append(
+                {
+                    "group": group,
+                    "window_start": int(window_start),
+                    "blocked_requests": blocked,
+                    "distinct_sources": "1000+" if self._window_capped[group] else len(keys),
+                    "top_sources": [{"source": k, "count": c} for k, c in top],
+                }
+            )
+        self._window_blocked = {g: 0 for g in ALL_GROUPS}
+        self._window_keys = {g: {} for g in ALL_GROUPS}
+        self._window_capped = {g: False for g in ALL_GROUPS}
+        return out
+
+    def flush_window(self) -> list[dict]:
+        """Closes the current window now (tests and shutdown)."""
+        with self._lock:
+            summaries = self._close_window_locked()
+        if summaries:
+            _emit_rate_limit_summaries(summaries)
+        return summaries
+
+    def snapshot(self) -> dict:
+        """Integers only, per group."""
+        with self._lock:
+            return {
+                "rate_limit": {
+                    group: {
+                        "blocked_requests": self._blocked_total[group],
+                        "blocked_in_window": self._window_blocked[group],
+                        "distinct_sources_in_window": len(self._window_keys[group]),
+                    }
+                    for group in ALL_GROUPS
+                }
+            }
+
+
+def _emit_rate_limit_summaries(summaries: list[dict]) -> None:
+    for summary in summaries:
+        record_app_log(
+            "warning",
+            "api",
+            "rate_limit_summary",
+            f"Rate limit summary for group '{summary['group']}'.",
+            context=summary,
+        )
+
+
 _limiter = RateLimiter()
+_blocked = BlockedRequestCounts()
+get_queue().add_snapshot_source(_blocked.snapshot)
+get_queue().add_window_closer(_blocked.close_window)
 
 
 # The shared unverified key is logged at most once per this many seconds.
@@ -309,6 +460,7 @@ def rate_limit_status() -> dict:
             for group in ALL_GROUPS
         ],
         **_counts.snapshot(),
+        "log_queue": get_queue().snapshot(),
     }
 
 
@@ -379,6 +531,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         result = _limiter.check(group, key)
 
         if not result.allowed:
+            _blocked.record(group, _log_key(key))
             if _limiter.should_log_429(group, key, result.window_index):
                 record_app_log(
                     "warning",

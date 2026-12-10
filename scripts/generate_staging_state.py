@@ -86,6 +86,26 @@ DB_FAILURE_CLASSES = (
 )
 
 
+# Failure class of refresh work that failed in the last 24 h, from the class token the SQL picks
+# out of last_failure (staging-state-read.sql failure_classes_24h). A fixed allowlist of token
+# shapes: an exception class name or a price-load status, never message text; anything else
+# is "other".
+REFRESH_FAILURE_TOKENS = (
+    re.compile(r"homepage_error:[A-Za-z_][A-Za-z0-9_]{0,63}"),
+    re.compile(r"condition_prices:[a-z0-9_]{1,40}"),
+    re.compile(r"watchdog_triggered"),
+)
+STOPPED_REASON = re.compile(r"[a-z][a-z0-9_]{0,39}")
+
+
+def refresh_failure_class(token):
+    if token == "classification=navigation_error":
+        return "navigation_error"
+    if isinstance(token, str) and any(p.fullmatch(token) for p in REFRESH_FAILURE_TOKENS):
+        return token
+    return "other"
+
+
 def db_failure_class(error):
     """'<class>, <ExceptionType>[, sqlstate XXXXX]' for a driver error; never its message."""
     text = str(error)
@@ -174,8 +194,10 @@ def database_snapshot(expected_revisions=None):
         from ops import db as ops_db  # function-local: ops.db imports this module
 
         # Same read-only options as before, plus the sslmode floor (owner t789u).
+        expected = ops_db.owner_expected(variables)
         with psycopg.connect(**ops_db.connect_kwargs(proxies[0], variables, 30000)) as connection:
             connection.read_only = True
+            ops_db.assert_expected_user(connection, expected)
             connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
             # Fingerprints and all aggregates share a single consistent read-only transaction.
             facts = guard.collect_facts(connection)
@@ -487,6 +509,8 @@ def sanitize(evidence):
             "quarantined_oldest_since",
         ],
         "attempts_24h": ["name", "kind", "outcome", "attempts", "latest"],
+        "failure_classes_24h": ["name", "failure_class", "items", "latest"],
+        "execution_stops_24h": ["service", "stopped_reason", "executions"],
         "market_value": ["scope_kind", "latest_published_date", "intentional_gap_rows"],
         "receipts": [
             "snapshot_date",
@@ -651,6 +675,28 @@ def build_state(evidence):
         ]
         return {"attempts_24h": sum(r["attempts"] for r in rows), "outcomes": rows}
 
+    def failures(source, service_prefix):
+        """Refresh work that failed in 24 h by failure class, and executions in 24 h by
+        stopped_reason. Counts only (reporting; no threshold or status rule reads them)."""
+        classes = {}
+        for row in db.get("failure_classes_24h", []):
+            if row["name"] != source:
+                continue
+            name = refresh_failure_class(row["failure_class"])
+            entry = classes.setdefault(name, {"items": 0, "latest": None})
+            entry["items"] += row["items"] or 0
+            if row["latest"] is not None and (entry["latest"] is None or row["latest"] > entry["latest"]):
+                entry["latest"] = row["latest"]
+        stops = {}
+        for row in db.get("execution_stops_24h", []):
+            if not str(row["service"] or "").startswith(service_prefix):
+                continue
+            reason = row["stopped_reason"]
+            reason = reason if isinstance(reason, str) and STOPPED_REASON.fullmatch(reason) else (
+                "none" if reason is None else "other")
+            stops[reason] = stops.get(reason, 0) + (row["executions"] or 0)
+        return {"failure_classes_24h": classes, "execution_stops_24h": stops}
+
     def work(source, kind):
         counts = {}
         for row in db["work"]:
@@ -770,7 +816,8 @@ def build_state(evidence):
                 "required_policy": "sale provenance is internal only; never public/history/index/Market Value; never substitute struck prices",
                 "live_end_to_end_revalidation": UNKNOWN,
             },
-            "due_work": work("yuyutei", "refresh") | attempts("yuyutei", "refresh"),
+            "due_work": work("yuyutei", "refresh") | attempts("yuyutei", "refresh")
+            | failures("yuyutei", "yuyutei"),
             "discovery": work("yuyutei", "discovery")
             | attempts("yuyutei", "discovery")
             | {"continuous_consumer_health": UNKNOWN},
@@ -781,7 +828,8 @@ def build_state(evidence):
             "schedule": snkr.get("schedule_utc", UNKNOWN),
             "schedule_timezone": "UTC",
             "quarantined_identity": db["quarantined_identity"],
-            "due_work": work("snkrdunk", "refresh") | attempts("snkrdunk", "refresh"),
+            "due_work": work("snkrdunk", "refresh") | attempts("snkrdunk", "refresh")
+            | failures("snkrdunk", "snkrdunk"),
         },
         "freshness": {
             "standard_target_hours": 24,

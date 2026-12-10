@@ -28,6 +28,7 @@ on:
           - bandai-label-evidence
           - snkr-refused-photos
           - connection-check
+          - role-proof
       ledger_floor:
         description: "verify-lossless: exclusive ledger id floor"
         type: string
@@ -92,14 +93,14 @@ jobs:
       RECEIPT: ${{ inputs.receipt }}
       COUNT: ${{ inputs.count }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - name: Check runbook and quiet windows (no credentials)
@@ -122,6 +123,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RAILWAY_TOKEN: ${{ secrets.STAGING_RAILWAY_TOKEN }}
           STAGING_VERCEL_READ_TOKEN: ${{ secrets.STAGING_VERCEL_READ_TOKEN }}
+          # The SELECT-only ops role: used only by runbooks in scripts/ops/db.py's role lists
+          # (ROLE_ONLY_RUNBOOKS, role-proof) or this Environment variable. No fallback.
+          STAGING_READONLY_PGUSER: ${{ secrets.STAGING_READONLY_PGUSER }}
+          STAGING_READONLY_PGPASSWORD: ${{ secrets.STAGING_READONLY_PGPASSWORD }}
+          STAGING_READONLY_RUNBOOKS: ${{ vars.STAGING_READONLY_RUNBOOKS }}
         run: |
           args=(--out ops-out --workflow ops-readonly)
           case "$RUNBOOK" in
@@ -132,7 +138,7 @@ jobs:
             capture-batch-preview) if [ -n "$COUNT" ]; then args+=(--count "$COUNT"); fi ;;
           esac
           python scripts/ops/run.py "$RUNBOOK" "${args[@]}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: ops-readonly-${{ inputs.runbook }}-${{ github.run_id }}

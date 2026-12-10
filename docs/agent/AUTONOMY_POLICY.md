@@ -157,8 +157,7 @@ tests; docs outside `docs/agent/`. The exact allowlists live in
   suites green, no secret values printed, additive migrations only with a staging
   Postgres backup under 24 h (checked automatically before arming). Anything
   touching auth, security or the build supply chain is not a product PR at all:
-  it is DATA lane with a mission (owner, 2026-11-14), until an approval the PR
-  author can't create exists (SEC-001).
+  it is DATA lane with a mission (owner, 2026-11-14).
 - RED still overrides: a product PR never changes production, pricing,
   identity, Market Value/Index meaning, or auth/security/secrets policy.
 
