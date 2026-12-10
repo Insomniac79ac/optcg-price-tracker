@@ -124,7 +124,7 @@ class ExceptionTextTest(unittest.TestCase):
 
 
 class NoRawExceptionTextTest(unittest.TestCase):
-    """Security (4 Dec 2026): no f-string that formats the exception is left in
+    """No f-string that formats the exception is left in
     yuyutei_collector outside log_text."""
 
     def test_every_exception_f_string_is_inside_log_text(self):
@@ -180,7 +180,7 @@ def anchor(product_id, card_text):
 
 
 class UnencodableListingRowTest(unittest.TestCase):
-    """Security (4 Dec 2026): a parsed listing row whose text cannot be encoded is
+    """A parsed listing row whose text cannot be encoded is
     dropped with a counted reason, and the slug then never reads as complete, so
     a product the run did not read is not counted as absent from the source."""
 

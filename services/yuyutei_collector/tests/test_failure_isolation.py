@@ -279,7 +279,7 @@ class CollectorFailureIsolationTest(unittest.TestCase):
         self.assertEqual(factory.launches, launches_before + 1)
 
     def test_exception_text_reaches_failure_reason_escaped_and_capped(self):
-        """Security (4 Dec 2026): exception text in a reason, and so in the
+        """Exception text in a reason, and so in the
         stored failure_reason, is escaped and at most LOG_TEXT_MAX characters."""
         from yuyutei_collector.batch import _attempt_telemetry
         from yuyutei_collector.browser import LOG_TEXT_MAX
