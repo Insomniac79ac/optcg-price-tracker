@@ -1,12 +1,14 @@
 """D9 F1 batch approval (ops-write runbook `approve-f1-batch`).
 
 Approves current exact Yuyu-Tei proposals made by the F1 rule (reason
-``unique_listing_kind_resolves_one_release_sibling``) or resolved by a retained physical
-artwork review (reason ``retained_positive_unique_physical_artwork_review``, owner 2026-10-29)
-in owner-approved batches, through the same `approve_exact_proposal` the admin review page
-uses, so every guard is the admin guard. The summary counts the batch per rule.
+``unique_listing_kind_resolves_one_release_sibling``), resolved by a retained physical
+artwork review (reason ``retained_positive_unique_physical_artwork_review``, owner 2026-10-29),
+or resolved because the card has exactly one eligible print in the resolved release (reason
+``exactly_one_eligible_print_in_resolved_release``, owner 2026-12-10; its listing kind must also
+equal the print's kind) in owner-approved batches, through the same `approve_exact_proposal` the
+admin review page uses, so every guard is the admin guard. The summary counts the batch per rule.
 
-1. Select the batch (read-only): current, pending, exact Yuyu-Tei groups carrying the F1 reason,
+1. Select the batch (read-only): current, pending, exact Yuyu-Tei groups carrying one rule's reason (above),
    oldest group first. Each is re-checked against a fresh resolver run (same evidence digest,
    resolver version and sole recommended print), the candidate state the proposal recorded, the
    listing's mapping (none, or the same print, never rejected) and the print (active, verified,
@@ -39,7 +41,9 @@ from ops import common
 F1_REASON = "unique_listing_kind_resolves_one_release_sibling"
 REVIEW_REASON = "retained_positive_unique_physical_artwork_review"
 SNKR_TITLE_REASON = "unique_snkrdunk_title_kind_resolves_one_release_sibling"
-RULES = {F1_REASON: "f1", REVIEW_REASON: "physical_review"}
+ONE_ELIGIBLE_REASON = "exactly_one_eligible_print_in_resolved_release"
+ONE_ELIGIBLE_RULE = "one_eligible_print"
+RULES = {F1_REASON: "f1", REVIEW_REASON: "physical_review", ONE_ELIGIBLE_REASON: ONE_ELIGIBLE_RULE}
 # approve-snkr-batch (owner 2026-11-01): the same selection, guards and approval for SNKRDUNK
 # proposals the title-kind rule resolved. Each source keeps its own rules and list identity.
 SOURCE_RULES = {"yuyutei": RULES, "snkrdunk": {SNKR_TITLE_REASON: "snkr_title_kind"}}
@@ -90,7 +94,8 @@ def _iso(value):
 
 
 def approvable_rule(reasons, source="yuyutei"):
-    """The approvable rule an exact proposal's reasons name (F1 or a physical review), or None."""
+    """The approvable rule an exact proposal's reasons name (F1, a physical review or the single
+    eligible print), or None. Two rules named together is None, as before."""
     rules = SOURCE_RULES[source]
     names = [rules[r] for r in (reasons or []) if r in rules]
     return names[0] if len(names) == 1 else None
@@ -212,20 +217,27 @@ def select_batch(session, source_name="yuyutei"):
         if session.scalar(other.limit(1)) is not None:
             excluded["print_source_already_mapped"] += 1
             continue
+        rule = approvable_rule(group.resolution_reasons_json, source_name)
+        listing_kind, print_kind = api["kind"](candidate), print_listing_kind(print_row)
+        if rule == ONE_ELIGIBLE_RULE and (listing_kind is None or listing_kind != print_kind):
+            # The one-print reason carries no kind evidence of its own (the F1 rule does): a listing whose
+            # kind is unknown, or differs from the only print's kind, may be a printing the catalogue lacks.
+            excluded["one_eligible_print_listing_kind_not_print_kind"] += 1
+            continue
         canonical = session.get(CanonicalCard, print_row.canonical_card_id)
         rows.append({
             "proposal_group_id": group.id, "selected_alternative_id": alternative.id,
             "source_candidate_id": candidate.id, "card_print_id": print_row.id,
             "evidence_digest": group.evidence_digest, "resolver_version": group.resolver_version,
             "updated_at": _iso(group.updated_at),
-            "detail": {"rule": approvable_rule(group.resolution_reasons_json, source_name),
+            "detail": {"rule": rule,
                        "card_code": canonical.card_code if canonical else None,
                        "print_name": print_row.official_name, "print_rarity": print_row.official_rarity,
                        "print_variant": print_row.official_asset_variant, "print_treatment": print_row.treatment,
-                       "print_kind": print_listing_kind(print_row), "release_product_id": print_row.release_product_id,
+                       "print_kind": print_kind, "release_product_id": print_row.release_product_id,
                        "listing": group.canonical_source_listing_identity, "listing_url": candidate.source_url,
                        "listing_title": api["title"](candidate), "listing_rarity": candidate.detected_rarity,
-                       "listing_kind": api["kind"](candidate),
+                       "listing_kind": listing_kind,
                        "listing_price_jpy": candidate.price_jpy, "existing_mapping_id": mapping.id if mapping else None}})
     # One listing prices one print: a print two proposals claim goes to neither.
     claims = Counter(r["card_print_id"] for r in rows)
