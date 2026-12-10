@@ -1,5 +1,5 @@
 import MarketClient from "./MarketClient";
-import { readMarket } from "@/lib/publicServer";
+import { readMarket, readMarketMostValuable, readMarketMovers } from "@/lib/publicServer";
 import { pageMetadata, searchParamsUrl, type PublicSearchParams } from "@/lib/publicSeo";
 import { parseMarketRelease, MARKET_VALUE_WINDOWS, type MarketValueWindow } from "@/lib/marketValue";
 import { releaseLabelEnglish } from "@/lib/releaseNames";
@@ -18,6 +18,8 @@ export default async function MarketPage({ searchParams }: Props) {
   const id = parseMarketRelease(query.get("release_product_id"));
   const rawWindow = query.get("window");
   const window: MarketValueWindow = MARKET_VALUE_WINDOWS.includes(rawWindow as MarketValueWindow) ? rawWindow as MarketValueWindow : "7d";
-  const data = id === "invalid" ? null : await readMarket(id, window);
-  return <MarketClient initialData={data} />;
+  // The first view of the two rankings is read on the server in parallel with the headline,
+  // so the HTML carries them. Any failed read is null and the client loads it as before.
+  const [data, initialMovers, initialMostValuable] = id === "invalid" ? [null, null, null] : await Promise.all([readMarket(id, window), readMarketMovers(id), readMarketMostValuable(id)]);
+  return <MarketClient initialData={data} initialMovers={initialMovers} initialMostValuable={initialMostValuable} />;
 }

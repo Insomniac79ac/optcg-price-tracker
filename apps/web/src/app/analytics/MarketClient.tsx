@@ -9,14 +9,16 @@ import { MarketValueMostValuableSection, MarketValueMoversSection } from "@/comp
 import { MarketValueComparison } from "@/components/ui/MarketValueComparison";
 import { MarketValueReleaseMarket } from "@/components/ui/MarketValueReleaseMarket";
 import { ApiError } from "@/lib/api";
-import { fetchMarketValue, fetchMarketValueReleases, MARKET_VALUE_WINDOWS, marketScopeUrl, parseMarketRelease, type MarketValue, type MarketValueMode, type MarketValueRelease, type MarketValueWindow } from "@/lib/marketValue";
+import { fetchMarketValue, fetchMarketValueReleases, MARKET_VALUE_WINDOWS, marketScopeUrl, parseMarketRelease, type MarketValue, type MarketValueMode, type MarketValueMostValuable, type MarketValueMovers, type MarketValueRelease, type MarketValueWindow } from "@/lib/marketValue";
 
-export default function MarketPage({ initialData = null }: { initialData?: MarketValue | null }) {
+type Initial = { initialMovers?: MarketValueMovers | null; initialMostValuable?: MarketValueMostValuable | null };
+
+export default function MarketPage({ initialData = null, initialMovers = null, initialMostValuable = null }: { initialData?: MarketValue | null } & Initial) {
   return (
     <div className="min-h-screen">
       <AppHeader />
       <main className="atlas-chapters mx-auto max-w-[1280px] px-3 py-5 sm:px-6 sm:py-9">
-        {initialData ? <MarketView initialData={initialData} /> : <Suspense fallback={<MarketLoading />}><MarketView initialData={initialData} /></Suspense>}
+        {initialData ? <MarketView initialData={initialData} initialMovers={initialMovers} initialMostValuable={initialMostValuable} /> : <Suspense fallback={<MarketLoading />}><MarketView initialData={initialData} initialMovers={initialMovers} initialMostValuable={initialMostValuable} /></Suspense>}
       </main>
     </div>
   );
@@ -26,7 +28,7 @@ function MarketLoading() {
   return <MarketValueHero data={null} busy error={null} releases={[]} releasesFailed={false} releaseProductId={null} window="7d" mode="value" onScopeChange={() => {}} onWindowChange={() => {}} onModeChange={() => {}} onRetry={() => {}} />;
 }
 
-function MarketView({ initialData }: { initialData: MarketValue | null }) {
+function MarketView({ initialData, initialMovers, initialMostValuable }: { initialData: MarketValue | null } & Initial) {
   const searchParams = useSearchParams();
   const releaseProductId = parseMarketRelease(searchParams.get("release_product_id"));
   const window: MarketValueWindow = MARKET_VALUE_WINDOWS.includes(searchParams.get("window") as MarketValueWindow) ? searchParams.get("window") as MarketValueWindow : "7d";
@@ -86,8 +88,8 @@ function MarketView({ initialData }: { initialData: MarketValue | null }) {
     onRetry={() => setAttempt((value) => value + 1)}
   />
     {!invalid && <>
-      <MarketValueMoversSection releaseProductId={releaseProductId} />
-      <MarketValueMostValuableSection releaseProductId={releaseProductId} releaseCode={releases.items.find((release) => release.release_product_id === releaseProductId)?.release_code ?? null} />
+      <MarketValueMoversSection releaseProductId={releaseProductId} initial={initialMovers} />
+      <MarketValueMostValuableSection releaseProductId={releaseProductId} initial={initialMostValuable} releaseCode={releases.items.find((release) => release.release_product_id === releaseProductId)?.release_code ?? null} />
     </>}
     <MarketValueComparison releases={releases.items} loading={releases.loading} failed={releases.failed} />
     <MarketValueReleaseMarket releases={releases.items} loading={releases.loading} failed={releases.failed} onScopeChange={(id) => {
