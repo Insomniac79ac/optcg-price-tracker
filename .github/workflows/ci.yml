@@ -52,10 +52,10 @@ jobs:
       group: card-pirate-staging-delivery
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       - name: Check staging Environment secret presence without values
@@ -73,7 +73,7 @@ jobs:
             fi
           done
           test "$unavailable" = 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - run: npm install -g @railway/cli@5.62.1
@@ -88,7 +88,7 @@ jobs:
         run: |
           pip install -q -r scripts/agent-state-requirements.txt
           python scripts/staging_backup_age.py --max-hours 24 --output docs/agent/evidence/latest-backup-age.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: staging-credential-probe-${{ github.event.pull_request.head.sha }}
@@ -230,15 +230,15 @@ jobs:
             sleep 15
           done
           exit 1
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ steps.merge.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - run: |
@@ -312,7 +312,7 @@ jobs:
           PY
       - name: Signed-out website smoke (public pages, sign-in redirects, card images)
         run: python scripts/staging_web_smoke.py --output docs/agent/evidence/latest-web-smoke.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: staging-delivery-${{ steps.merge.outputs.sha }}
@@ -343,11 +343,11 @@ jobs:
       migrations: ${{ steps.policy.outputs.migrations }}
       owner_merge_only: ${{ steps.policy.outputs.owner_merge_only }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       - name: Evaluate lane and mission against exact PR diff
@@ -425,8 +425,8 @@ jobs:
       OPS_TEST_POSTGRES_URL: postgresql+psycopg://opcg:opcg@localhost:5545/opcg_ops_test
       REQUIRE_POSTGRES: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       - run: pip install -r scripts/agent-state-requirements.txt
@@ -458,14 +458,14 @@ jobs:
   check-secrets:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Fail if git is tracking a real env file
         run: bash scripts/check_secrets.sh
 
   prod-compose:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: docker-compose.prod.yml config + build (no real secrets, dummy placeholders only)
         run: ./scripts/prod_verify.sh
         env:
@@ -476,7 +476,7 @@ jobs:
   release-check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: scripts/release_check.sh (no real secrets, dummy placeholders only)
         run: ./scripts/release_check.sh
         env:
@@ -502,8 +502,8 @@ jobs:
       # A missing database fails instead of silently skipping (tests/pg_url.py).
       REQUIRE_POSTGRES: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       # PostgreSQL end-to-end API tests invoke the worker subprocess too.
@@ -528,8 +528,8 @@ jobs:
       TEST_POSTGRES_URL: postgresql+psycopg://opcg:opcg@localhost:5544/opcg_test
       REQUIRE_POSTGRES: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       - run: pip install -r services/worker/requirements.txt
@@ -556,10 +556,10 @@ jobs:
     env:
       SNKRDUNK_TEST_PG_URL: postgresql+psycopg://opcg:opcg@localhost:5544/opcg_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       - run: pip install -r services/${{ matrix.collector }}/requirements.txt
@@ -573,14 +573,14 @@ jobs:
       matrix:
         service: [api, worker, beat, snkrdunk-collector, yuyutei-collector]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: docker build -f deploy/railway/${{ matrix.service }}.Dockerfile -t identity-${{ matrix.service }} .
 
   frontend-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -596,7 +596,7 @@ jobs:
   deploy-scripts-sanity:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: prod_smoke_test.sh, prod_verify.sh, release_check.sh, and final_audit.sh exist and are executable
         run: |
           test -x scripts/prod_smoke_test.sh

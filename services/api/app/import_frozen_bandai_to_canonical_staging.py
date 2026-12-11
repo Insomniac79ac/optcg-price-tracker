@@ -77,20 +77,24 @@ import argparse
 import json
 import sys
 import traceback
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Callable
 
-from sqlalchemy import create_engine, event
-from sqlalchemy.orm import Session
+from sqlalchemy import event
 
 from app.services import canonical_staging_target as target_authority
 from app.services.canonical_import_apply import (
     CANONICAL_STAGING_ENVIRONMENT,
     STAGING_APPLY_CONFIRMATION,
+    ApplyAborted,
     ApplyPinning,
     ApplyRunFailed,
     CanonicalImportApplier,
     grant_canonical_staging_write,
+    import_session,
+    importer_engine,
+    refusal_report,
 )
 from app.services.canonical_staging_target import (
     StagingTargetRefused,
@@ -207,9 +211,12 @@ def _session_factory(url: str, *, read_only: bool):
 
     On a dry run the server itself is told to reject writes, so "the dry run
     wrote nothing" is enforced by PostgreSQL rather than asserted by this
-    module.
+    module. An apply engine runs at REPEATABLE READ (importer_engine), so the
+    plan, the pre counts, the writes and the post counts share one snapshot.
     """
-    engine = create_engine(normalize_database_url(url), pool_pre_ping=True)
+    engine = importer_engine(
+        normalize_database_url(url), apply=not read_only, pool_pre_ping=True
+    )
     if read_only and engine.dialect.name == "postgresql":
 
         @event.listens_for(engine, "connect")
@@ -217,6 +224,22 @@ def _session_factory(url: str, *, read_only: bool):
             dbapi_connection.read_only = True
 
     return engine
+
+
+def _print_refusal(exc: ApplyAborted, *, snapshot_identity: str) -> int:
+    """A run refused before its apply transaction opened still gets a receipt."""
+    refused = refusal_report(
+        exc,
+        snapshot_identity=snapshot_identity,
+        source_catalogue=SOURCE_CATALOGUE,
+        environment=CANONICAL_STAGING_ENVIRONMENT,
+    )
+    print(json.dumps(refused.to_dict(), indent=2, ensure_ascii=False))
+    print(
+        f"\nROLLED BACK: {refused.rollback_reason} - {refused.rollback_detail}",
+        file=sys.stderr,
+    )
+    return EXIT_FAILED
 
 
 def main(
@@ -433,7 +456,11 @@ def main(
     engine = None
     try:
         engine = _session_factory(verified.url, read_only=not args.apply)
-        with Session(engine) as session:
+        with ExitStack() as opened:
+            try:
+                session = opened.enter_context(import_session(engine, apply=args.apply))
+            except ApplyAborted as exc:
+                return _print_refusal(exc, snapshot_identity=snapshot.identity)
             plan = plan_entries(
                 session,
                 planned_entries,

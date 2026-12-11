@@ -153,6 +153,7 @@ def sale_audit():
     variables = state.service_variables(state.POSTGRES)
     from ops import db as ops_db  # function-local, as in generate_staging_state
     try:
+        expected = ops_db.owner_expected(variables)
         # Same read-only options as before, plus the sslmode floor (owner t789u).
         kwargs = ops_db.connect_kwargs(
             proxies[0], variables,
@@ -167,6 +168,7 @@ def sale_audit():
             kwargs.clear()
         with connection:
             connection.read_only = True
+            ops_db.assert_expected_user(connection, expected)
             connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
             checks = state.guard.evaluate(state.guard.collect_facts(connection),
                                           state.guard.expected_revisions_from_repo(str(state.ROOT)))

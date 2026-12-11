@@ -42,6 +42,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from yuyutei_collector.browser import (
+    log_text,
     HOMEPAGE_URL,
     homepage_session_ok,
     log_event,
@@ -88,6 +89,7 @@ class SlugEnumeration:
     budget_exhausted: bool = False
     page_budget_exhausted: bool = False
     unfetched_pages: int = 0
+    unencodable_listing_rows: int = 0
     enumeration_complete: bool = True
     advertised_scopes: dict[str, str] = field(default_factory=dict)
 
@@ -155,6 +157,7 @@ def enumerate_slug(
             }
         )
         result.advertised_scopes.update(scraped.get("advertised_scopes", {}))
+        result.unencodable_listing_rows += scraped.get("unencodable_listing_rows", 0)
         if scraped["pagination_links"]:
             result.pagination_seen = True
 
@@ -189,8 +192,13 @@ def enumerate_slug(
         bool(unvisited) and len(result.pages_fetched) >= max_pages
     )
     result.unfetched_pages = len(unvisited)
+    # A dropped row (text that cannot be encoded) is a product this run did not read,
+    # so the slug is not a complete statement of what the source lists: counts that
+    # rely on completeness (products sharing a card code) must not treat it as one.
     result.enumeration_complete = not (
-        result.budget_exhausted or result.page_budget_exhausted
+        result.budget_exhausted
+        or result.page_budget_exhausted
+        or result.unencodable_listing_rows
     )
     result.distinct_source_products = len(seen)
     result.foreign_series_seen = sorted(foreign)
@@ -297,6 +305,7 @@ def _slug_metrics(
         "enumeration_complete": enumeration.enumeration_complete,
         "page_budget_exhausted": enumeration.page_budget_exhausted,
         "unfetched_pages": enumeration.unfetched_pages,
+        "unencodable_listing_text": enumeration.unencodable_listing_rows,
         "parsed_card_codes": len(codes),
         "unparseable_codes": len(kept) - len(codes),
         "distinct_card_codes": len(code_counts),
@@ -426,7 +435,9 @@ def _warm_up_session(page, *, discovery_run_id: int) -> None:
         discovery_run_id=discovery_run_id,
         http_status=step.get("http_status"),
         classification=step.get("classification"),
-        error=step.get("error"),
+        error=log_text(step.get("error")),
+        error_class=step.get("error_class"),
+        **({"text_normalized": step["text_normalized"]} if step.get("text_normalized") else {}),
     )
     if homepage_session_ok(step):
         return
@@ -438,7 +449,7 @@ def _warm_up_session(page, *, discovery_run_id: int) -> None:
     raise RuntimeError(
         f"homepage did not establish a usable session at {HOMEPAGE_URL}: "
         f"http_status={http_status!r} classification={classification!r} "
-        f"error={step.get('error')!r}"
+        f"error={log_text(step.get('error'))!r}"
     )
 
 
@@ -478,7 +489,7 @@ def discover_and_persist(
             session_established = True
         except SourceDenied as exc:
             status = "denied"
-            stopped_reason = f"source_denied: {exc}"[:255]
+            stopped_reason = log_text(f"source_denied: {exc}", 255)
             session_established = False
             # Not one listing URL was requested. Every slug is unvisited, and
             # says so, rather than the run reporting an empty per_slug that
@@ -500,7 +511,7 @@ def discover_and_persist(
                 # The source declined. Stop the whole run - not just this slug -
                 # and never retry.
                 status = "denied"
-                stopped_reason = f"source_denied: {exc}"[:255]
+                stopped_reason = log_text(f"source_denied: {exc}", 255)
                 # This slug and every slug after it are unrequested. Recorded
                 # explicitly so a 60-slug batch that stops at slug 7 cannot be
                 # mistaken for one that covered all 60.
@@ -531,7 +542,7 @@ def discover_and_persist(
                 capped.append(slug)
     except Exception as exc:  # noqa: BLE001 - recorded on the run, then re-raised
         status = "failed"
-        error_message = str(exc)[:2000]
+        error_message = log_text(exc, 2000)
         # Same rule on the fault path: a slug the loop never reached is
         # recorded as unreached before the run row is closed, so a failed run
         # cannot leave a set looking enumerated.

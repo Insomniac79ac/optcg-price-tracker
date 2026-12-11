@@ -223,12 +223,19 @@ def staging_session(*, writable):
     from ops import db as ops_db  # function-local, as in generate_staging_state
 
     try:
+        expected = ops_db.owner_expected(variables)
         # Its own options (lock_timeout, writable on --apply), plus the sslmode floor (owner t789u).
         creds = ops_db.connect_kwargs(proxy[0], variables, session_options=options)
     finally:
         variables.clear()
+
+    def connect():
+        conn = psycopg.connect(**creds)
+        ops_db.assert_expected_user(conn, expected)
+        return conn
+
     engine = sqlalchemy.create_engine(
-        "postgresql+psycopg://", creator=lambda: psycopg.connect(**creds), poolclass=sqlalchemy.pool.NullPool
+        "postgresql+psycopg://", creator=connect, poolclass=sqlalchemy.pool.NullPool
     )
     return Session(engine, autoflush=False)
 

@@ -55,15 +55,18 @@ def connection():
                             "-s", state.POSTGRES, "--json"])
     from ops import db as ops_db  # function-local, as in generate_staging_state
     try:
+        expected = ops_db.owner_expected(v)
         # Same read-only options as before, plus the sslmode floor (owner t789u).
         kwargs = ops_db.connect_kwargs(
             proxy[0], v, session_options="-c default_transaction_read_only=on -c statement_timeout=30000")
     finally:
         v.clear()
     try:
-        return psycopg.connect(**kwargs)
+        conn = psycopg.connect(**kwargs)
     finally:
         kwargs.clear()
+    ops_db.assert_expected_user(conn, expected)
+    return conn
 
 
 def set_writer(enabled, out):

@@ -194,8 +194,10 @@ def database_snapshot(expected_revisions=None):
         from ops import db as ops_db  # function-local: ops.db imports this module
 
         # Same read-only options as before, plus the sslmode floor (owner t789u).
+        expected = ops_db.owner_expected(variables)
         with psycopg.connect(**ops_db.connect_kwargs(proxies[0], variables, 30000)) as connection:
             connection.read_only = True
+            ops_db.assert_expected_user(connection, expected)
             connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
             # Fingerprints and all aggregates share a single consistent read-only transaction.
             facts = guard.collect_facts(connection)

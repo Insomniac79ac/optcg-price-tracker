@@ -89,16 +89,18 @@ def test_record_app_log_persists_redacted_context(db_session):
 
 
 def test_record_app_log_db_failure_does_not_raise(db_session, monkeypatch):
-    import app.services.app_logging as app_logging_module
+    from app.services.app_log_queue import get_queue
 
     class BrokenSessionLocal:
         def __call__(self):
             raise RuntimeError("simulated DB outage")
 
-    monkeypatch.setattr(app_logging_module, "SessionLocal", BrokenSessionLocal())
+    queue = get_queue()
+    monkeypatch.setattr(queue, "_session_factory", BrokenSessionLocal())
 
     # Must not raise, even though the underlying session factory is broken.
     record_app_log("error", "api", "startup", "should not crash caller")
+    assert queue.snapshot()["lanes"]["general"]["write_failed"] == 1
 
 
 def test_prune_dry_run_does_not_delete(db_session):

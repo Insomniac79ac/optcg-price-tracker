@@ -70,7 +70,13 @@ class WorkflowTests(unittest.TestCase):
     def test_expected_is_the_input_else_the_pushed_sha(self):
         steps = {step.get("name", step.get("uses", "")): step for step in self.job["steps"]}
         expected = "${{ inputs.expected_sha || github.sha }}"
-        self.assertEqual(steps["actions/checkout@v4"]["with"]["ref"], expected)
+        checkout = [
+            step
+            for step in self.job["steps"]
+            if str(step.get("uses", "")).startswith("actions/checkout@")
+        ]
+        self.assertEqual(len(checkout), 1)
+        self.assertEqual(checkout[0]["with"]["ref"], expected)
         verify = steps["Verify current staging head"]
         self.assertEqual(verify["env"]["EXPECTED"], expected)
         run = verify["run"]
