@@ -8,7 +8,7 @@
       "scripts/verify_yuyu_raw_reader_component.py"
     ],
     "snkr_component": "bc0add544ad5b61a83c0580bfd4a380ab53b8a14",
-    "yuyu_reader_component": "bc0add544ad5b61a83c0580bfd4a380ab53b8a14",
+    "yuyu_reader_component": "33465cce96f4f3cee306ce3efba984f29721d9a4",
     "yuyu_capacity_cadence": true
   },
   "operational_notes": [
