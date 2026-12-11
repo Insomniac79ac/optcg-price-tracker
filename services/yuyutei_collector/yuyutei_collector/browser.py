@@ -186,6 +186,12 @@ def goto_and_capture_raw(page: Page, url: str) -> dict:
         page.wait_for_timeout(1500)
         elapsed = time.monotonic() - start
         return capture_response(page, resp, elapsed)
+    except DeadlineExceeded:
+        # The wall-clock deadline belongs to the caller that set it (the
+        # product and homepage watchdogs in collect, the run-level deadlines
+        # in discovery and identity evidence). Absorbing it here would turn a
+        # watchdog hit into an ordinary navigation error.
+        raise
     except Exception as exc:
         elapsed = time.monotonic() - start
         return {"error": log_text(f"{type(exc).__name__}: {exc}"), "error_class": type(exc).__name__,
