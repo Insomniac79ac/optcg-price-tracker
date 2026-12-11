@@ -52,6 +52,11 @@ mission's GREEN/AMBER authority. It includes bounded transient/parsing/optional
 failures, capacity pressure, retry/backoff, deadline misses and guarded item
 quarantine. Settled expired attempts remain degraded evidence. Recovery supersedes
 only that service's earlier receipt; a healthy shard cannot hide a failed shard.
+A DEGRADED or BLOCKED SNKRDUNK also carries the reason `page_shape_suspected`
+when the staging-state reader sees at least 10 refresh items ending
+`condition_prices:not_seen` in 24 h, the latest within 2 h of the read, and no
+capture later than 2 h before it. It is a report only: it never changes a
+status or an action, and it needs a person to read the product page.
 
 BLOCKED emits `action=stop_affected_path`: denial/challenge, lost singleton,
 wrong-shard routing, known duplicate requests, cost overruns, stuck expired claims,
