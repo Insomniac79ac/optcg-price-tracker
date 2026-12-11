@@ -2,7 +2,7 @@
   "schema_version": 1,
   "mission": "The staging-state reader adds the reason page_shape_suspected to a not-HEALTHY SNKRDUNK when at least 10 refresh items ended condition_prices:not_seen in 24 h, the latest within 2 h of the read, and no refresh was captured later than 2 h before that latest not_seen (the pattern of the 2026-12-10 page change). Report only: no status, action, threshold, query, schema, collector or fleet change.",
   "target": "staging",
-  "classification": "AMBER",
+  "classification": "GREEN",
   "red_decisions": {
     "ambiguous_approval": false,
     "destructive_migration": false,
