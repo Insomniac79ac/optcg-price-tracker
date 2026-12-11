@@ -58,10 +58,10 @@
         "staging at 7a2b3ffe or later (#343 and its pin #346 delivered)",
         "no other DATA delivery running or armed (one at a time)"
       ],
-      "deployment_impact": "None live: a staging-state reader script change. changed_runtime_inputs from origin/staging to head: snkrdunk [] and yuyutei [], so no collector releases.",
+      "deployment_impact": "No collector release: this mission requests no collector_services, so scripts/deploy_staging_collectors.py returns before any upload. The delivery scope decides full because a script outside the documentation allowlist changes, so the delivery verify runs and waits for natural collector runs. changed_runtime_inputs from origin/staging to head: snkrdunk [] and yuyutei [].",
       "database_writes": 0,
       "source_requests": 0,
-      "estimated_runtime_minutes": 30
+      "estimated_runtime_minutes": 45
     },
     "recovery": {
       "artifact": "7a2b3ffebbefc8cc633f623e2ac14ede976df3d8",
