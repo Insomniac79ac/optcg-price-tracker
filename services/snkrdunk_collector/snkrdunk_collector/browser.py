@@ -109,6 +109,48 @@ _YEN = re.compile(r"[¥￥]\s*([1-9][0-9]*(?:,[0-9]{3})*)")
 # carries no embedded response.
 RQ_PUSH = re.compile(r'window\[\s*"(__RQ_[A-Za-z0-9_]+)"\s*\]\.push\(')
 EMBEDDED_STATUS = "embedded"
+# Since 2026-12-10 (between 01:34Z and 07:30Z; seen live on /apparels/93511 and /apparels/911931)
+# the page no longer carries the __RQ push. The same chips arrive as a prop of the variant
+# picker inside the Next.js Flight stream:
+#   self.__next_f.push([1, "62:[\"$\",\"$L7e\",null,{\"apparelId\":93511,...,
+#     \"chipsData\":{\"chips\":[{\"conditionCode\":...,\"usedMinPrice\":4500,\"text\":\"A\",
+#     \"hasListing\":true},...]}}]\n"])
+# The Flight text is the pushed strings joined in order (a row may span two pushes). Only the
+# props object whose apparelId is this product counts, and its chips pass the same checks.
+FLIGHT_PUSH = re.compile(r"self\.__next_f\.push\(")
+FLIGHT_PROPS = re.compile(r'\{"apparelId":')
+FLIGHT_FORM = "flight_chips_data"
+
+
+def _flight_text(text: str) -> str:
+    """The Next.js Flight stream the page pushed, its string chunks joined in order."""
+    decoder = json.JSONDecoder()
+    parts = []
+    for match in FLIGHT_PUSH.finditer(text):
+        try:
+            payload, _ = decoder.raw_decode(text, match.end())
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(payload, list) and len(payload) >= 2 and isinstance(payload[1], str):
+            parts.append(payload[1])
+    return "".join(parts)
+
+
+def _flight_chips_data(text: str, product_id: str) -> list:
+    """Every chipsData object on a props object whose apparelId is this product."""
+    decoder = json.JSONDecoder()
+    stream = _flight_text(text)
+    found = []
+    for match in FLIGHT_PROPS.finditer(stream):
+        try:
+            props, _ = decoder.raw_decode(stream, match.start())
+        except (ValueError, RecursionError):
+            continue
+        apparel = props.get("apparelId") if isinstance(props, dict) else None
+        if (isinstance(apparel, int) and not isinstance(apparel, bool) and str(apparel) == product_id
+                and "chipsData" in props):
+            found.append(props["chipsData"])
+    return found
 
 
 def embedded_size_chips(html: str | None, product_id: str) -> dict:
@@ -129,7 +171,16 @@ def embedded_size_chips(html: str | None, product_id: str) -> dict:
                 found.append(query)
     evidence = {"product_id": product_id}
     if not found:
-        return {**evidence, "status": "embedded_absent"}
+        flight = _flight_chips_data(text, product_id)
+        if not flight:
+            return {**evidence, "status": "embedded_absent"}
+        evidence["embedded_form"] = FLIGHT_FORM
+        if len(flight) != 1:
+            return {**evidence, "status": "embedded_ambiguous", "embedded_count": len(flight)}
+        chips = flight[0].get("chips") if isinstance(flight[0], dict) else None
+        if not isinstance(chips, list) or not chips:
+            return {**evidence, "status": "embedded_unusable"}
+        return _validated_chips(chips, evidence)
     if len(found) != 1:
         return {**evidence, "status": "embedded_ambiguous", "embedded_count": len(found)}
     state = found[0].get("state") if isinstance(found[0].get("state"), dict) else {}
@@ -141,6 +192,12 @@ def embedded_size_chips(html: str | None, product_id: str) -> dict:
         return {**evidence, "status": "embedded_absent", "embedded_state": str(state.get("status"))[:32]}
     if data.get("status") != 200 or not isinstance(chips, list) or not chips:
         return {**evidence, "status": "embedded_unusable"}
+    return _validated_chips(chips, evidence)
+
+
+def _validated_chips(chips: list, evidence: dict) -> dict:
+    """The embedded chips normalised, or embedded_unusable: one label each, a positive integer
+    price exactly when listed."""
     normalised = []
     for chip in chips:
         if not isinstance(chip, dict):
