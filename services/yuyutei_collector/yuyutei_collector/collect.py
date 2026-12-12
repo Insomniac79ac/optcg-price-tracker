@@ -43,6 +43,7 @@ from yuyutei_collector.browser import (
     goto_and_capture_raw,
     homepage_session_ok,
     log_event,
+    log_text,
     warm_up_homepage,
 )
 from yuyutei_collector.config import settings
@@ -163,7 +164,7 @@ def _release_browser_objects(page, context, browser, *, mapping_id, batch_run_id
                 "browser_teardown_error",
                 mapping_id=mapping_id,
                 handle=label,
-                error=f"{type(exc).__name__}: {exc}",
+                error=log_text(f"{type(exc).__name__}: {exc}"),
                 batch_run_id=batch_run_id,
             )
 
@@ -317,7 +318,10 @@ def run_one_mapping_detailed(
                 mapping_id=mapping.id,
                 http_status=homepage_step.get("http_status"),
                 classification=homepage_step.get("classification"),
-                error=homepage_step.get("error"),
+                error=log_text(homepage_step.get("error")),
+                error_class=homepage_step.get("error_class"),
+                **({"text_normalized": homepage_step["text_normalized"]}
+                   if homepage_step.get("text_normalized") else {}),
                 batch_run_id=batch_run_id,
             )
 
@@ -380,7 +384,10 @@ def run_one_mapping_detailed(
                 mapping_id=mapping.id,
                 http_status=product_step.get("http_status"),
                 classification=product_step.get("classification"),
-                error=product_step.get("error"),
+                error=log_text(product_step.get("error")),
+                error_class=product_step.get("error_class"),
+                **({"text_normalized": product_step["text_normalized"]}
+                   if product_step.get("text_normalized") else {}),
                 batch_run_id=batch_run_id,
             )
 
@@ -512,12 +519,12 @@ def run_one_mapping_detailed(
                 # same runtime for the same thing. Only this one label qualifies -
                 # a homepage or product watchdog leaves the browser fine.
                 browser_unusable=str(exc) == "browser_launch",
-                reasons=[f"watchdog_triggered:{exc}"],
+                reasons=[log_text(f"watchdog_triggered:{exc}")],
                 raw_snapshot_id=result_holder["raw_snapshot_id"],
             )
         except RawSnapshotPersistenceError as exc:
             session.rollback()
-            reason = f"raw_snapshot_persistence_failed:{exc}"
+            reason = log_text(f"raw_snapshot_persistence_failed:{exc}")
             log_event(
                 "collection_raw_snapshot_failed",
                 mapping_id=mapping_id,
@@ -541,7 +548,7 @@ def run_one_mapping_detailed(
             log_event(
                 "collection_error",
                 mapping_id=mapping_id,
-                error=f"{type(exc).__name__}: {exc}",
+                error=log_text(f"{type(exc).__name__}: {exc}"),
                 batch_run_id=batch_run_id,
             )
             return MappingOutcome(
@@ -549,7 +556,7 @@ def run_one_mapping_detailed(
                 stage="operational_error",
                 failure_stage=result_holder["failure_stage"],
                 browser_unusable=True,
-                reasons=[f"{type(exc).__name__}: {exc}"],
+                reasons=[log_text(f"{type(exc).__name__}: {exc}")],
                 raw_snapshot_id=result_holder["raw_snapshot_id"],
             )
         except Exception as exc:  # operational error - never leave a half-written row
@@ -557,13 +564,13 @@ def run_one_mapping_detailed(
             log_event(
                 "collection_error",
                 mapping_id=mapping_id,
-                error=f"{type(exc).__name__}: {exc}",
+                error=log_text(f"{type(exc).__name__}: {exc}"),
                 batch_run_id=batch_run_id,
             )
             reason = (
-                f"parser_failure:{type(exc).__name__}: {exc}"
+                log_text(f"parser_failure:{type(exc).__name__}: {exc}")
                 if result_holder["failure_stage"] == "extraction"
-                else f"{type(exc).__name__}: {exc}"
+                else log_text(f"{type(exc).__name__}: {exc}")
             )
             return MappingOutcome(
                 mapping_id=mapping_id,
@@ -658,7 +665,7 @@ def run_one_mapping_detailed(
         )
     except Exception as exc:
         session.rollback()
-        reason = f"writer_failure:{type(exc).__name__}: {exc}"
+        reason = log_text(f"writer_failure:{type(exc).__name__}: {exc}")
         log_event(
             "collection_error",
             mapping_id=mapping_id,
@@ -720,7 +727,7 @@ def run_one_mapping_detailed(
         session.commit()
     except Exception as exc:
         session.rollback()
-        reason = f"writer_failure:{type(exc).__name__}: {exc}"
+        reason = log_text(f"writer_failure:{type(exc).__name__}: {exc}")
         log_event(
             "collection_error",
             mapping_id=mapping_id,
