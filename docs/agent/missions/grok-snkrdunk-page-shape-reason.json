@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "mission": "The staging-state reader adds the reason page_shape_suspected to a not-HEALTHY SNKRDUNK when at least 10 refresh items ended condition_prices:not_seen in 24 h, the latest within 2 h of the read, and no refresh was captured later than 2 h before that latest not_seen (the pattern of the 2026-12-10 page change). Report only: no status, action, threshold, query, schema, collector or fleet change.",
+  "target": "staging",
+  "classification": "GREEN",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "scripts/generate_staging_state.py"
+      ],
+      "effects": [
+        "state_observation"
+      ],
+      "reason": "page_shape_suspected() reads only the snapshot's existing failure_classes_24h and attempts_24h counts and times; build_state() appends the reason to operational_health.snkrdunk.reasons when the source is already DEGRADED or BLOCKED. Status, action, Yuyu-Tei and every other key are unchanged."
+    },
+    {
+      "files": [
+        "scripts/tests/test_generate_staging_state.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "11 PageShapeReason tests: fires on the shapes of staging-state 48504631244 and 48713253376, silent on 48744900810 (recovered), below 10 items, with a stale not_seen, with a recent capture, for Yuyu-Tei, for a HEALTHY source, and with unreadable times; status and action unchanged."
+    },
+    {
+      "files": [
+        "docs/agent/RAW_OPERATIONAL_HEALTH.md"
+      ],
+      "effects": [
+        "documentation"
+      ],
+      "reason": "One paragraph after the DEGRADED description names the new reason and its rule."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "ops-readonly staging-state CURRENT_STATE.yaml, raw-health.json and ops-summary reasons"
+      ],
+      "routes": [
+        "None new: the same read-only staging-state run"
+      ],
+      "dependencies": [
+        "staging at 7a2b3ffe or later (#343 and its pin #346 delivered)",
+        "no other DATA delivery running or armed (one at a time)"
+      ],
+      "deployment_impact": "No collector release: this mission requests no collector_services, so scripts/deploy_staging_collectors.py returns before any upload. The delivery scope decides full because a script outside the documentation allowlist changes, so the delivery verify runs and waits for natural collector runs. changed_runtime_inputs from origin/staging to head: snkrdunk [] and yuyutei [].",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 45
+    },
+    "recovery": {
+      "artifact": "7a2b3ffebbefc8cc633f623e2ac14ede976df3d8",
+      "procedure": "Native revert PR with its own mission file.",
+      "trigger": "A staging-state run fails, or it shows page_shape_suspected while SNKRDUNK captures are being written.",
+      "backup": "Not applicable: no schema change and no row written.",
+      "validation": [
+        "scripts/tests/test_generate_staging_state.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "scripts/generate_staging_state.py"
+      ],
+      "observation_window": "The next scheduled health-alert staging-state run after delivery shows the same SNKRDUNK reasons as the run before it, without page_shape_suspected while captures are being written."
+    }
+  },
+  "diff_sha256": "90685288b9290f0444251a3fe5633bb30d6d76eace9013487b3ccda80319578c"
+}
