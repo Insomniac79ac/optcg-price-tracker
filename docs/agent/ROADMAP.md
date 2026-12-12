@@ -83,7 +83,7 @@ coverage (item 11d).
 | 10 | AI/search discoverability | done (staging) | GREEN | domain and public launch for indexing |
 | 11 | Admin/ops (exception-driven) | in progress | AMBER (data lane) | KPI gaps in runbook summaries |
 | 12 | Production | planned | RED | explicit owner authorization; domain |
-| 13 | Additional sources (Dorasuta, CardRush) | in progress (S1 migration `7a52e9b48e8a` applied; nothing collects) | owner decisions N1 to N16, then AMBER | plan approval (P0) |
+| 13 | Additional sources (Dorasuta, CardRush) | stale (row last updated 2026-10-30; see item 13 update 2026-12-12): in progress (S1 migration `7a52e9b48e8a` applied; nothing collects) | owner decisions N1 to N16, then AMBER | plan approval (P0); collector kit not on `staging` (owner-gated) |
 | 14 | Data service (incl. §H first customer) | planned | AMBER (sandbox) | real values need PSA10 and production |
 | 15 | Onchain Phase 1 (sessions 1 to 10, incl. Packs) | planned (plan only) | AMBER (session 1) | not scheduled |
 | 16 | Partnerships (PCG, Collector Crypt) | planned | RED (external) | no PCG plan; CC outreach not sent |
@@ -272,14 +272,19 @@ coverage (item 11d).
 
 ### 13. Additional sources
 
+- **Update 2026-12-12:** status above dates from 2026-10-30 and is stale. Collector kit to `staging` is its
+  own step before D1, and it is owner-gated: #185 also changes `.github/workflows` files, so landing the kit
+  on `staging` goes the owner-merge route. Every new source (Dorasuta, CardRush, any later one) starts there.
 - **Update 2026-10-30:** all owner decisions N1 to N16 were answered on 2026-10-19 (`plan/new-sources`
   b3a75d8f, §7.1); none is open. N2 (CardRush acceptance) recorded in writing; N3 yes (admit a source
   only if days to reserve stay 60 or more); N14 superseded (SNKRDUNK first); N16 supplied, never
   committed, set by the owner as Railway variable `SOURCE_COLLECTOR_CONTACT` before D1.
 - **Built:** S0 (#178), S1 (#181, migration `7a52e9b48e8a` applied 2026-10-28), S2 (#182), S3 (#183),
   S4 (#184), all merged 2026-10-19/20 and inert. **D0** (#185, collector kit and Dorasuta collector, no
-  rollout) is a draft stacked on the old S3 branch, untouched since 2026-10-20; it needs a rebase onto
-  `staging`. The coordinator drives it (owner 2026-10-30).
+  rollout) merged on 2026-11-15 into the old S3 branch `claude/new-sources-s3-resolver` (eb971395), not
+  into `staging`: `staging` has no `services/source_collector_kit` or `services/dorasuta_collector`.
+  (Earlier text here called D0 an open draft needing a rebase; corrected 2026-12-12.) The coordinator
+  drives it (owner 2026-10-30).
 - **Order (owner 2026-10-30, perfectionist):** no new-source code until Yuyu-Tei and SNKRDUNK are both
   healthy again (Yuyu-Tei source pause since 2026-10-29 07:36Z; SNKRDUNK price fix, item 24). Then D0
   rebase, then D1 (Dorasuta collector rollout only, after the N3 storage re-check and the owner's Railway
