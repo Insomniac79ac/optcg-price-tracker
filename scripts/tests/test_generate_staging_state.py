@@ -519,5 +519,116 @@ class VariableReadTests(unittest.TestCase):
         self.assertEqual(str(caught.exception), "Railway query failed (unauthorized)")
 
 
+class PageShapeReasonTests(unittest.TestCase):
+    """page_shape_suspected: a report-only SNKRDUNK reason; status and action never change."""
+
+    NOT_SEEN = "condition_prices:not_seen"
+
+    def _evidence(self, *, as_of, not_seen_items, not_seen_latest, captured_latest, source="snkrdunk"):
+        evidence = fixture()
+        db = evidence["database"]
+        db["as_of"][0]["at"] = as_of
+        db["failure_classes_24h"] = [] if not_seen_items is None else [
+            {"name": source, "failure_class": self.NOT_SEEN, "items": not_seen_items,
+             "latest": not_seen_latest}]
+        rows = [{"name": source, "kind": "refresh", "outcome": "transient_failure",
+                 "attempts": 26, "latest": not_seen_latest}]
+        if captured_latest is not None:
+            rows.append({"name": source, "kind": "refresh", "outcome": "captured",
+                         "attempts": 213, "latest": captured_latest})
+        db["attempts_24h"] = [r for r in db["attempts_24h"] if r["name"] != source] + rows
+        return evidence
+
+    def _outage(self, **overrides):
+        # Shape of staging-state 48504631244 (2026-12-10 16:27 MYT): not_seen 13, latest
+        # 16:04 MYT, last capture 09:32 MYT.
+        values = dict(as_of="2026-12-10T08:27:31.020280+00:00", not_seen_items=13,
+                      not_seen_latest="2026-12-10T08:04:09.724331+00:00",
+                      captured_latest="2026-12-10T01:32:51.449612+00:00")
+        values.update(overrides)
+        return self._evidence(**values)
+
+    def _health(self, evidence):
+        return generator.build_state(generator.sanitize(evidence))["operational_health"]
+
+    def _baseline(self, evidence):
+        evidence["database"]["failure_classes_24h"] = []
+        return self._health(evidence)
+
+    def test_fires_on_the_outage_shape_and_changes_nothing_else(self):
+        health = self._health(self._outage())
+        base = self._baseline(self._outage())
+        snkr = health["snkrdunk"]
+        self.assertIn("page_shape_suspected", snkr["reasons"])
+        self.assertEqual(sorted(set(snkr["reasons"]) - {"page_shape_suspected"}), sorted(base["snkrdunk"]["reasons"]))
+        self.assertEqual(snkr["status"], base["snkrdunk"]["status"])
+        self.assertEqual(snkr["action"], base["snkrdunk"]["action"])
+        self.assertEqual(health["yuyu"], base["yuyu"])
+
+    def test_fires_when_nothing_was_captured_in_24h(self):
+        # Shape of 48713253376 (2026-12-11 12:27 MYT): 127 not_seen, no capture row at all.
+        evidence = self._evidence(as_of="2026-12-11T04:27:17.311202+00:00", not_seen_items=127,
+                                  not_seen_latest="2026-12-11T04:07:24.314458+00:00",
+                                  captured_latest=None)
+        self.assertIn("page_shape_suspected", self._health(evidence)["snkrdunk"]["reasons"])
+
+    def test_silent_after_recovery(self):
+        # Shape of 48744900810 (2026-12-11 16:28 MYT): captures resumed after the last not_seen.
+        evidence = self._evidence(as_of="2026-12-11T08:28:00.966212+00:00", not_seen_items=124,
+                                  not_seen_latest="2026-12-11T07:05:30.554177+00:00",
+                                  captured_latest="2026-12-11T08:02:08.018039+00:00")
+        self.assertNotIn("page_shape_suspected", self._health(evidence)["snkrdunk"]["reasons"])
+
+    def test_silent_without_not_seen(self):
+        self.assertNotIn("page_shape_suspected",
+                         self._health(self._outage(not_seen_items=None))["snkrdunk"]["reasons"])
+
+    def test_silent_below_ten_items(self):
+        self.assertNotIn("page_shape_suspected",
+                         self._health(self._outage(not_seen_items=9))["snkrdunk"]["reasons"])
+        self.assertIn("page_shape_suspected",
+                      self._health(self._outage(not_seen_items=10))["snkrdunk"]["reasons"])
+
+    def test_silent_when_the_latest_not_seen_is_older_than_two_hours(self):
+        evidence = self._outage(not_seen_latest="2026-12-10T06:27:30+00:00")
+        self.assertNotIn("page_shape_suspected", self._health(evidence)["snkrdunk"]["reasons"])
+
+    def test_silent_when_a_capture_is_within_two_hours_before_the_not_seen(self):
+        evidence = self._outage(captured_latest="2026-12-10T06:04:10+00:00")
+        self.assertNotIn("page_shape_suspected", self._health(evidence)["snkrdunk"]["reasons"])
+
+    def test_yuyu_never_gets_the_reason(self):
+        evidence = self._outage(source="yuyutei")
+        health = self._health(evidence)
+        self.assertNotIn("page_shape_suspected", health["yuyu"]["reasons"])
+        self.assertNotIn("page_shape_suspected", health["snkrdunk"]["reasons"])
+
+    def test_healthy_snkrdunk_stays_healthy_without_the_reason(self):
+        real = generator.quarantine.aggregate
+
+        def healthy(*args, **kwargs):
+            result = real(*args, **kwargs)
+            result["snkrdunk"].update(status="HEALTHY", reasons=[], action="silent_state_update")
+            return result
+
+        with patch.object(generator.quarantine, "aggregate", side_effect=healthy):
+            snkr = self._health(self._outage())["snkrdunk"]
+        self.assertEqual((snkr["status"], snkr["reasons"]), ("HEALTHY", []))
+
+    def test_unreadable_times_never_fire(self):
+        for bad in (None, "not a time", "2026-12-10T08:04:09"):
+            with self.subTest(latest=bad):
+                evidence = self._outage(not_seen_latest=bad)
+                self.assertNotIn("page_shape_suspected", self._health(evidence)["snkrdunk"]["reasons"])
+
+    def test_datetime_values_are_accepted(self):
+        from datetime import datetime, timezone
+        failure_classes = {self.NOT_SEEN: {"items": 13, "latest": datetime(2026, 12, 10, 8, 4, tzinfo=timezone.utc)}}
+        outcomes = [{"kind": "refresh", "outcome": "captured",
+                     "latest": datetime(2026, 12, 10, 1, 32, tzinfo=timezone.utc)}]
+        self.assertTrue(generator.page_shape_suspected(
+            failure_classes, outcomes, datetime(2026, 12, 10, 8, 27, tzinfo=timezone.utc)))
+
+
 if __name__ == "__main__":
     unittest.main()
