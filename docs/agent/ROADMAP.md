@@ -286,8 +286,8 @@ coverage (item 11d).
   (Earlier text here called D0 an open draft needing a rebase; corrected 2026-12-12.) The coordinator
   drives it (owner 2026-10-30).
 - **Order (owner 2026-10-30, perfectionist):** no new-source code until Yuyu-Tei and SNKRDUNK are both
-  healthy again (Yuyu-Tei source pause since 2026-10-29 07:36Z; SNKRDUNK price fix, item 24). Then D0
-  rebase, then D1 (Dorasuta collector rollout only, after the N3 storage re-check and the owner's Railway
+  healthy again (Yuyu-Tei source pause since 2026-10-29 07:36Z; SNKRDUNK price fix, item 24). Then the
+  collector kit (D0, #185) to `staging`, its own owner-gated step, then D1 (Dorasuta collector rollout only, after the N3 storage re-check and the owner's Railway
   service and contact variable), then D2 to D4 per plan; then buyback (B0, B1), then CardRush (C0 to C4).
 - **Rules:** honest bot name with a contact address, robots.txt read every run, one request at a time,
   no images, full stop on any 403, 429, challenge or notice (§2.4). No Yuyu-Tei or SNKRDUNK redeploy
