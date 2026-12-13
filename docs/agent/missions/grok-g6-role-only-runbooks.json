@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "mission": "db-diagnostic and connection-check always connect as the SELECT-only ops role (atlas_ops_ro): ROLE_ONLY_RUNBOOKS in scripts/ops/db.py names both, so role_selected() is true for them whether or not the STAGING_READONLY_RUNBOOKS variable is set, and a missing role user or password refuses with no owner-credential path. Adds offline tests for the selection and the refusals. No change to resolve(), role_connection(), role_selected(), assert_expected_user(), ALWAYS_ROLE_RUNBOOKS, ROLE_ELIGIBLE_RUNBOOKS, role_proof.py, readonly_role.sql, the role manifest or ops-readonly.yml. No secret, variable, grant, workflow, API, collector or schema change. see private review",
+  "target": "staging",
+  "classification": "RED",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": true,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "owner_approvals": {
+    "security_or_secrets_policy": "https://github.com/Insomniac79ac/content-pipeline/blob/f6272974f90949f55f4abecea23d1288ae6f3cf3/ops/decisions.md#L561"
+  },
+  "impacts": [
+    {
+      "files": [
+        "scripts/ops/db.py"
+      ],
+      "effects": [
+        "infrastructure"
+      ],
+      "reason": "ROLE_ONLY_RUNBOOKS changes from an empty frozenset to frozenset({\"db-diagnostic\", \"connection-check\"}). That is the only changed line. role_selected() therefore returns true for those two runbooks without the STAGING_READONLY_RUNBOOKS variable, and resolve() takes the role path for them. staging-state keeps the owner path and role-proof is unchanged."
+    },
+    {
+      "files": [
+        "scripts/tests/test_ops_readonly_credential.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "New RoleOnlyRunbookTests: both runbooks selected with the variable unset, blank or naming another runbook; both refuse with the role user or password missing, with no call that reads the Postgres service variables; a wrong role user refuses; staging-state still takes the owner path; role-proof selection unchanged; the variable cannot shrink the list. The old 'nothing selected by default' test now states the new default, and the unknown-name refusal test uses verify-lossless. Mutation check: with the db.py line reverted, 8 of the new or changed tests fail."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "ops-readonly runbooks db-diagnostic and connection-check (credential selection)"
+      ],
+      "routes": [
+        "ops-readonly workflow, runbooks db-diagnostic and connection-check"
+      ],
+      "dependencies": [
+        "staging 56db93fc (#355)"
+      ],
+      "deployment_impact": "Ops tooling only. No API, web, worker, collector or migration change; no collector release. changed_runtime_inputs snkrdunk [] and yuyutei [] (import graph). RED: owner hand merge, no staging-automerge delivery; the push-triggered Verify staging merge runs after it. see private review",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 0
+    },
+    "recovery": {
+      "artifact": "56db93fc",
+      "procedure": "Native revert PR of this merge with its own docs/agent/missions/<name>.json, through the same route and hand merge.",
+      "trigger": "Baseline window: the 24 hours before the merge (ops-readonly db-diagnostic and connection-check run summaries). Rollback when any of these labels is observed in the first 24 hours after the merge: role_runbook_refused (either runbook refuses with the role secrets configured), credential_not_role (a run summary of either runbook reports a credential other than role), diagnostic_failed_unexpectedly (a db-diagnostic section fails other than capture-day-storage and storage-savings, which are expected to fail as the role), identity_check_failed (the connected identity check refuses).",
+      "backup": "Not applicable: no schema or row change.",
+      "validation": [
+        "scripts/tests/test_ops_readonly_credential.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "scripts/ops/db.py",
+        "scripts/ops/connection_check.py"
+      ],
+      "observation_window": "After the owner's hand merge and Verify staging merge, one connection-check run and one db-diagnostic runbook-role-attributes run, each status ok with credential role; then the first scheduled db-diagnostic after the merge, status ok with credential role. see private review"
+    }
+  },
+  "diff_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}
