@@ -63,11 +63,13 @@ def test_three_or_more_sources_use_the_full_range():
     assert index.sources_disagree is True
 
 
-def test_flag_is_serialised_and_leaves_the_index_alone():
+def test_flag_is_serialised_and_the_figure_is_withheld():
     index = _index(SourcePriceRangeOut(low_jpy=12800, high_jpy=19999))
     payload = index.model_dump(mode="json")
     assert payload["sources_disagree"] is True
-    assert payload["index_value_jpy"] == 16400
+    # Withheld in the response; the computed value stays on the model.
+    assert payload["index_value_jpy"] is None
+    assert index.index_value_jpy == 16400
     assert payload["confidence"] == "high"
     assert payload["source_price_range"] == {"low_jpy": 12800, "high_jpy": 19999}
 
