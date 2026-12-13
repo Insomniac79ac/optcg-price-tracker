@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 from app.core.pagination import PaginationMeta
 
@@ -442,6 +442,31 @@ class CardPrintSiblingOut(BaseModel):
     image_url: str | None
 
 
+# M1a (owner t1311u, M1 headline price): when the cheapest and dearest
+# admissible source values are more than 1.5x apart, the print page withholds
+# its headline figure and shows the full source range instead, because the
+# index is then a middle value that no source reported. Integer test
+# (2 * high > 3 * low) so exactly 1.5x is "agree" and no float rounding can
+# move a print across the line. Display only: index_value_jpy, the snapshot
+# writer, INDEX_VERSION, Market Value and the Card Pirate Index are unchanged.
+SOURCES_DISAGREE_RATIO_NUMERATOR = 3
+SOURCES_DISAGREE_RATIO_DENOMINATOR = 2
+
+
+def range_sources_disagree(price_range: "SourcePriceRangeOut | None") -> bool:
+    """True when `price_range` spans more than 1.5x (high > 1.5 * low).
+
+    No range (fewer than two admissible sources) is never a disagreement: one
+    source cannot disagree with itself. A zero low with a positive high counts
+    as disagreement; equal endpoints never do."""
+    if price_range is None:
+        return False
+    return (
+        price_range.high_jpy * SOURCES_DISAGREE_RATIO_DENOMINATOR
+        > price_range.low_jpy * SOURCES_DISAGREE_RATIO_NUMERATOR
+    )
+
+
 class PrintMarketIndexOut(BaseModel):
     """Print-scoped counterpart to MarketIndexOut - identical fields and
     methodology (see app.services.market_index), keyed by card_print_id
@@ -482,6 +507,15 @@ class PrintMarketIndexOut(BaseModel):
     stalest_eligible_source_at: datetime | None
     stale_sources: list[str]
     calculated_at: datetime
+
+    # Derived from source_price_range alone, in the API, so the web never
+    # computes a threshold (see PrintClient.tsx SourcePriceRange). It does not
+    # read or change `confidence`; apps/web/src/lib/marketIndexConfidence.test.ts
+    # still forbids any collector surface from rendering that field.
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def sources_disagree(self) -> bool:
+        return range_sources_disagree(self.source_price_range)
 
 
 class MarketAnalyticsBasisOut(BaseModel):
