@@ -461,9 +461,19 @@ def range_sources_disagree(price_range: "SourcePriceRangeOut | None") -> bool:
     as disagreement; equal endpoints never do."""
     if price_range is None:
         return False
+    return bounds_sources_disagree(price_range.low_jpy, price_range.high_jpy)
+
+
+def bounds_sources_disagree(low_jpy: int | None, high_jpy: int | None) -> bool:
+    """The same test on a stored low and high; False when either is missing.
+
+    Archived snapshot rows and series points carry the range as two integer
+    columns rather than a SourcePriceRangeOut, so they use this directly."""
+    if low_jpy is None or high_jpy is None:
+        return False
     return (
-        price_range.high_jpy * SOURCES_DISAGREE_RATIO_DENOMINATOR
-        > price_range.low_jpy * SOURCES_DISAGREE_RATIO_NUMERATOR
+        high_jpy * SOURCES_DISAGREE_RATIO_DENOMINATOR
+        > low_jpy * SOURCES_DISAGREE_RATIO_NUMERATOR
     )
 
 
@@ -1127,6 +1137,16 @@ class PrintSeriesPointOut(BaseModel):
     source_price_range_low_jpy: int | None = None
     source_price_range_high_jpy: int | None = None
 
+    # M1 archived figure: true on a market_index point whose stored source range
+    # spans more than 1.5x (same rule as PrintMarketIndexOut.sources_disagree).
+    # The chart leaves such a day out of the Market Index line and its summary.
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def sources_disagree(self) -> bool:
+        return bounds_sources_disagree(
+            self.source_price_range_low_jpy, self.source_price_range_high_jpy
+        )
+
 
 class PrintSeriesSegmentOut(BaseModel):
     """A run of points measured the same way.
@@ -1339,6 +1359,10 @@ class PrintAnalyticsHeadlineOut(BaseModel):
     change_unavailable_reason: str | None
     observed_days: int
     coverage_status: str | None
+    # True when the newest archived value's sources disagree by more than 1.5x.
+    # Every value field above is then null: the archived figure is a middle
+    # value no source reported, so it is withheld, not shown.
+    sources_disagree: bool = False
 
 
 class PrintSeriesStatsOut(BaseModel):

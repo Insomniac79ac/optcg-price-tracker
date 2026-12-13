@@ -21,7 +21,11 @@ function isDisplayStale(observedAt: string | null): boolean {
  * key (`card_id` vs `card_print_id`). */
 export type MarketIndexDisplay = Pick<
   MarketIndex,
-  "index_value_jpy" | "coverage_status" | "source_count" | "freshest_observation_at"
+  | "index_value_jpy"
+  | "coverage_status"
+  | "source_count"
+  | "freshest_observation_at"
+  | "sources_disagree"
 >;
 
 /** The primary collector-facing price on a catalogue tile/card-detail page
@@ -56,6 +60,21 @@ export function MarketIndexValue({
    * is not part of this and always renders when it applies. */
   showCoverage?: boolean;
 }) {
+  // The backend flags a print whose cheapest and dearest source prices are
+  // more than 1.5x apart. The index is then a middle value no source reported,
+  // so no figure is shown; the reader is pointed at the print page, which lists
+  // every source price.
+  if (index.sources_disagree === true) {
+    return (
+      <div data-testid="market-index-withheld">
+        <div className="text-sm font-semibold text-text-primary">Sources disagree</div>
+        <p className="mt-0.5 text-[11px] leading-snug text-text-secondary">
+          See the print page for each source price.
+        </p>
+      </div>
+    );
+  }
+
   const missing = index.index_value_jpy === null;
   // "base" is the catalogue tile's step: 18px, the largest type anywhere on
   // a tile, so the index is unmistakably the tile's monetary focal point
