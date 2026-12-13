@@ -89,12 +89,15 @@
         "apps/web/src/app/prints/[id]/analytics.test.tsx",
         "apps/web/src/lib/printSeries.test.ts",
         "services/api/tests/test_sources_disagree.py",
-        "services/api/tests/test_index_value_withheld.py"
+        "services/api/tests/test_index_value_withheld.py",
+        "services/api/tests/test_prints.py",
+        "services/api/tests/test_market_index.py",
+        "services/api/tests/test_market_analytics.py"
       ],
       "effects": [
         "tests"
       ],
-      "reason": "API: newest day over 1.5x withholds every headline figure and the Market Index summary row; older over-threshold days are left out of an agreeing headline and the summary; exactly 1.5x publishes; rows with no stored range are unchanged; both response models publish the flag. Web: tile value withheld for true and shown for false and absent; analytics band withheld; chart point not plotted and tooltip value null. API (withheld figure): print and card market index serialise index_value_jpy null when the sources disagree and keep it when they agree or when there is one source; a disagreeing series point serialises value_jpy null, an agreeing one and a source point keep it; the price basis and the 7-day change see no value for a withheld print; the archive the Card Pirate Index reads still returns the stored value."
+      "reason": "API: newest day over 1.5x withholds every headline figure and the Market Index summary row; older over-threshold days are left out of an agreeing headline and the summary; exactly 1.5x publishes; rows with no stored range are unchanged; both response models publish the flag. Web: tile value withheld for true and shown for false and absent; analytics band withheld; chart point not plotted and tooltip value null. API (withheld figure): print and card market index serialise index_value_jpy null when the sources disagree and keep it when they agree or when there is one source; a disagreeing series point serialises value_jpy null, an agreeing one and a source point keep it; the price basis and the 7-day change see no value for a withheld print; the archive the Card Pirate Index reads still returns the stored value. Existing print, card and analytics tests whose fixture sources are more than 1.5x apart now expect the figure withheld (null with sources_disagree true) and that print left out of the Market Index priced count."
     }
   ],
   "safeguards": {
@@ -148,5 +151,5 @@
       "observation_window": "Verify staging merge after the owner's hand merge; then, the same day on staging, GET /prints/{id}/analytics carries sources_disagree on its headline, print 5686 shows no archived gold figure, no Market Index tooltip figure on its disagreeing days and a tile that reads 'Sources disagree', while a print within 1.5x still shows all of them. GET /prints/5686/market-index returns index_value_jpy null with sources_disagree true; GET /prints/3819/market-index returns its figure with sources_disagree false."
     }
   },
-  "diff_sha256": "4f32357b3862f7bdbbca12f742153774c5397b033bbb31ef2a1ae598b7a373fa"
+  "diff_sha256": "2ec1286a0609693ce7f4cfa397bd82db62514b03f6259a1a041560cf8305cfbd"
 }
