@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "mission": "M1 archived figure: when a print's sources disagree by more than 1.5x, the archived Market Index figure stops showing a middle value no source reported. The archived headline on the print page (the gold Market Value in the analytics band) and its starting, high, low and change figures are withheld when the newest archived day disagrees; archived days that disagree are left off the chart's Market Index line, its tooltip and its summary; catalogue tiles and the printing chooser show 'Sources disagree' instead of a figure when the print's index carries sources_disagree. The API adds sources_disagree to the analytics headline and to each series point, using the same 2 x high > 3 x low rule as the live flag. index_value_jpy on the print market index, confidence, the snapshot writer and its rows, INDEX_VERSION, Market Value and the Card Pirate Index are unchanged. No migration, no collector or worker file, no workflow, no row written.",
+  "target": "staging",
+  "classification": "RED",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": true,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "owner_approvals": {
+    "pricing_methodology": "https://github.com/Insomniac79ac/content-pipeline/blob/1dadb29936bb5a618b5a87d5e3f2cf01c4d435f1/ops/decisions.md#L539"
+  },
+  "impacts": [
+    {
+      "files": [
+        "services/api/app/schemas.py"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "bounds_sources_disagree(low, high) (the existing 2 x high > 3 x low test on two stored integers; range_sources_disagree now calls it), a computed sources_disagree on PrintSeriesPointOut, and a sources_disagree field on PrintAnalyticsHeadlineOut. Additive response fields on GET /prints/{id}/analytics and GET /prints/{id}/series; no stored value changes."
+    },
+    {
+      "files": [
+        "services/api/app/services/print_analytics.py"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "The archived headline returns null value fields, no change and sources_disagree true when the newest archived value's stored source range is over 1.5x; otherwise its start, high, low, change and observed days skip archived days over 1.5x. The series summary skips those days for the Market Index and has no Market Index row while the headline is withheld. Archived rows are read, never written."
+    },
+    {
+      "files": [
+        "apps/web/src/components/ui/MarketIndexValue.tsx",
+        "apps/web/src/lib/api.ts"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "MarketIndexValue shows 'Sources disagree' and no figure when the index carries sources_disagree true (catalogue tiles and the printing chooser); false, null and absent render as before."
+    },
+    {
+      "files": [
+        "apps/web/src/components/ui/PrintAnalyticsSection.tsx",
+        "apps/web/src/lib/printAnalytics.ts"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "The archived headline band shows 'Sources disagree' and no figure when headline.sources_disagree is true."
+    },
+    {
+      "files": [
+        "apps/web/src/lib/printSeries.ts",
+        "apps/web/src/components/ui/PrintPriceHistory.tsx"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "A series point with sources_disagree true is not plotted and its tooltip row reads 'Sources disagree' with no figure; the line breaks across it. The browser computes no threshold."
+    },
+    {
+      "files": [
+        "services/api/tests/test_archived_sources_disagree.py",
+        "apps/web/src/components/ui/MarketIndexValue.test.tsx",
+        "apps/web/src/app/prints/[id]/analytics.test.tsx",
+        "apps/web/src/lib/printSeries.test.ts"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "API: newest day over 1.5x withholds every headline figure and the Market Index summary row; older over-threshold days are left out of an agreeing headline and the summary; exactly 1.5x publishes; rows with no stored range are unchanged; both response models publish the flag. Web: tile value withheld for true and shown for false and absent; analytics band withheld; chart point not plotted and tooltip value null."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "staging API response shape (additive fields)",
+        "staging web print page, catalogue tiles and printing chooser"
+      ],
+      "routes": [
+        "GET /prints/{id}/analytics",
+        "GET /prints/{id}/series",
+        "GET /prints/{id}/market-index",
+        "/prints/[id]",
+        "/prints",
+        "/cards"
+      ],
+      "dependencies": [
+        "staging 56db93fc (#355)"
+      ],
+      "deployment_impact": "API and web redeploy on merge; no collector, worker or migration. changed_runtime_inputs snkrdunk [] and yuyutei [] (import graph).",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 0
+    },
+    "recovery": {
+      "artifact": "56db93fcbd2285f30afeaa403e2b6603b423d548",
+      "procedure": "Revert PR with its own mission file. The API fields are additive and the web treats an absent field as no disagreement, so either side can revert alone.",
+      "trigger": "Baseline window: the first 24 hours after merge. Rollback when any of these labels is observed: archived_figure_shown_over_threshold (the analytics band or a tile shows a figure while the print's range is over 1.5x), archived_figure_withheld_without_range (a band or tile withholds while the range is null or within 1.5x), chart_line_missing_agreeing_days (the Market Index line drops a day whose range is within 1.5x), index_value_changed (index_value_jpy or confidence on GET /prints/{id}/market-index differs from the pre-merge value for the same inputs), web_smoke_failed (signed-out smoke fails on /prints/5661).",
+      "backup": "Not applicable: no persistent state changes.",
+      "validation": [
+        "services/api/tests/test_archived_sources_disagree.py",
+        "apps/web/src/components/ui/MarketIndexValue.test.tsx",
+        "apps/web/src/lib/marketIndexConfidence.test.ts"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "services/api/app/services/print_analytics.py",
+        "apps/web/src/components/ui/PrintAnalyticsSection.tsx"
+      ],
+      "observation_window": "Verify staging merge after the owner's hand merge; then, the same day on staging, GET /prints/{id}/analytics carries sources_disagree on its headline, print 5686 shows no archived gold figure, no Market Index tooltip figure on its disagreeing days and a tile that reads 'Sources disagree', while a print within 1.5x still shows all of them."
+    }
+  },
+  "diff_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}
