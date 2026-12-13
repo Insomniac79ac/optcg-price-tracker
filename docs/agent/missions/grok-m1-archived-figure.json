@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "mission": "M1 archived figure: when a print's sources disagree by more than 1.5x, the archived Market Index figure stops showing a middle value no source reported. The archived headline on the print page (the gold Market Value in the analytics band) and its starting, high, low and change figures are withheld when the newest archived day disagrees; archived days that disagree are left off the chart's Market Index line, its tooltip and its summary; catalogue tiles and the printing chooser show 'Sources disagree' instead of a figure when the print's index carries sources_disagree. The API adds sources_disagree to the analytics headline and to each series point, using the same 2 x high > 3 x low rule as the live flag. index_value_jpy on the print market index, confidence, the snapshot writer and its rows, INDEX_VERSION, Market Value and the Card Pirate Index are unchanged. No migration, no collector or worker file, no workflow, no row written.",
+  "mission": "M1 archived figure: when a print's sources disagree by more than 1.5x, Card Pirate stops showing a middle value no source reported. The archived headline on the print page (the gold Market Value in the analytics band) and its starting, high, low and change figures are withheld when the newest archived day disagrees; archived days that disagree are left off the chart's Market Index line, its tooltip and its summary; catalogue tiles and the printing chooser show 'Sources disagree' instead of a figure when the print's index carries sources_disagree. The API adds sources_disagree to the analytics headline, to each series point and to the card market index, using the same 2 x high > 3 x low rule as the live flag. The API also withholds the figure itself: index_value_jpy on the print and card market index, and value_jpy on a disagreeing series point, are null in responses, and the API's own sorts, price-basis filters, priced counts and 7-day change treat a withheld figure as missing. The computed and stored values are unchanged: confidence, the snapshot writer and its rows, INDEX_VERSION, Market Value and the Card Pirate Index (its membership and every published point) are unchanged. No migration, no collector or worker file, no workflow, no row written.",
   "target": "staging",
   "classification": "RED",
   "red_decisions": {
@@ -18,7 +18,7 @@
     "yuyu_sale_policy": false
   },
   "owner_approvals": {
-    "pricing_methodology": "https://github.com/Insomniac79ac/content-pipeline/blob/1dadb29936bb5a618b5a87d5e3f2cf01c4d435f1/ops/decisions.md#L539"
+    "pricing_methodology": "https://github.com/Insomniac79ac/content-pipeline/blob/f6272974f90949f55f4abecea23d1288ae6f3cf3/ops/decisions.md#L561"
   },
   "impacts": [
     {
@@ -28,7 +28,7 @@
       "effects": [
         "application"
       ],
-      "reason": "bounds_sources_disagree(low, high) (the existing 2 x high > 3 x low test on two stored integers; range_sources_disagree now calls it), a computed sources_disagree on PrintSeriesPointOut, and a sources_disagree field on PrintAnalyticsHeadlineOut. Additive response fields on GET /prints/{id}/analytics and GET /prints/{id}/series; no stored value changes."
+      "reason": "bounds_sources_disagree(low, high) (the existing 2 x high > 3 x low test on two stored integers; range_sources_disagree now calls it), a computed sources_disagree on PrintSeriesPointOut and MarketIndexOut, and a sources_disagree field on PrintAnalyticsHeadlineOut. PrintMarketIndexOut and MarketIndexOut serialise index_value_jpy as null, and PrintSeriesPointOut serialises value_jpy as null, when sources_disagree is true; the attribute keeps the computed or stored value. shown_index_value(index) gives the figure as the API shows it. Response change on GET /prints/{id}/market-index, GET /cards/{id}/market-index, GET /prints/{id}/analytics, GET /prints/{id}/series and every response that embeds a print market index; no stored value changes."
     },
     {
       "files": [
@@ -37,7 +37,20 @@
       "effects": [
         "application"
       ],
-      "reason": "The archived headline returns null value fields, no change and sources_disagree true when the newest archived value's stored source range is over 1.5x; otherwise its start, high, low, change and observed days skip archived days over 1.5x. The series summary skips those days for the Market Index and has no Market Index row while the headline is withheld. Archived rows are read, never written."
+      "reason": "The archived headline returns null value fields, no change and sources_disagree true when the newest archived value's stored source range is over 1.5x; otherwise its start, high, low, change and observed days skip archived days over 1.5x. The series summary skips those days for the Market Index and has no Market Index row while the headline is withheld. Archived rows are read, never written. Two dict entries split onto their own lines (formatting only)."
+    },
+    {
+      "files": [
+        "services/api/app/services/price_basis.py",
+        "services/api/app/services/print_catalogue.py",
+        "services/api/app/services/card_catalogue.py",
+        "services/api/app/services/market_analytics.py",
+        "services/api/app/services/market_index_change.py"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "On-read uses of a live Market Index figure read shown_index_value: the market_index price basis treats a withheld print as unpriced, the index sorts on /prints and /cards place it with the missing ones, the priced count on GET /analytics/market/bases leaves it out, and the 7-day change returns null for it. Source-basis values, the snapshot writer and archived readers are unchanged."
     },
     {
       "files": [
@@ -74,24 +87,30 @@
         "services/api/tests/test_archived_sources_disagree.py",
         "apps/web/src/components/ui/MarketIndexValue.test.tsx",
         "apps/web/src/app/prints/[id]/analytics.test.tsx",
-        "apps/web/src/lib/printSeries.test.ts"
+        "apps/web/src/lib/printSeries.test.ts",
+        "services/api/tests/test_sources_disagree.py",
+        "services/api/tests/test_index_value_withheld.py"
       ],
       "effects": [
         "tests"
       ],
-      "reason": "API: newest day over 1.5x withholds every headline figure and the Market Index summary row; older over-threshold days are left out of an agreeing headline and the summary; exactly 1.5x publishes; rows with no stored range are unchanged; both response models publish the flag. Web: tile value withheld for true and shown for false and absent; analytics band withheld; chart point not plotted and tooltip value null."
+      "reason": "API: newest day over 1.5x withholds every headline figure and the Market Index summary row; older over-threshold days are left out of an agreeing headline and the summary; exactly 1.5x publishes; rows with no stored range are unchanged; both response models publish the flag. Web: tile value withheld for true and shown for false and absent; analytics band withheld; chart point not plotted and tooltip value null. API (withheld figure): print and card market index serialise index_value_jpy null when the sources disagree and keep it when they agree or when there is one source; a disagreeing series point serialises value_jpy null, an agreeing one and a source point keep it; the price basis and the 7-day change see no value for a withheld print; the archive the Card Pirate Index reads still returns the stored value."
     }
   ],
   "safeguards": {
     "impact": {
       "resources": [
-        "staging API response shape (additive fields)",
+        "staging API response values (index_value_jpy and series value_jpy null when sources disagree; additive fields)",
         "staging web print page, catalogue tiles and printing chooser"
       ],
       "routes": [
         "GET /prints/{id}/analytics",
         "GET /prints/{id}/series",
         "GET /prints/{id}/market-index",
+        "GET /cards/{id}/market-index",
+        "GET /prints",
+        "GET /cards",
+        "GET /analytics/market/bases",
         "/prints/[id]",
         "/prints",
         "/cards"
@@ -106,11 +125,12 @@
     },
     "recovery": {
       "artifact": "56db93fcbd2285f30afeaa403e2b6603b423d548",
-      "procedure": "Revert PR with its own mission file. The API fields are additive and the web treats an absent field as no disagreement, so either side can revert alone.",
-      "trigger": "Baseline window: the first 24 hours after merge. Rollback when any of these labels is observed: archived_figure_shown_over_threshold (the analytics band or a tile shows a figure while the print's range is over 1.5x), archived_figure_withheld_without_range (a band or tile withholds while the range is null or within 1.5x), chart_line_missing_agreeing_days (the Market Index line drops a day whose range is within 1.5x), index_value_changed (index_value_jpy or confidence on GET /prints/{id}/market-index differs from the pre-merge value for the same inputs), web_smoke_failed (signed-out smoke fails on /prints/5661).",
+      "procedure": "Revert PR with its own mission file. No stored value changes, so a revert restores every response exactly; the web already treats a null index_value_jpy as unavailable and an absent flag as no disagreement, so either side can revert alone.",
+      "trigger": "Baseline window: the first 24 hours after merge. Rollback when any of these labels is observed: archived_figure_shown_over_threshold (the analytics band or a tile shows a figure while the print's range is over 1.5x), archived_figure_withheld_without_range (a band or tile withholds while the range is null or within 1.5x), chart_line_missing_agreeing_days (the Market Index line drops a day whose range is within 1.5x), index_value_shown_over_threshold (GET /prints/{id}/market-index returns a non-null index_value_jpy with sources_disagree true), index_value_withheld_within_threshold (it returns null index_value_jpy with sources_disagree false and coverage_status not none), index_value_changed (index_value_jpy or confidence differs from the pre-merge value for the same inputs on a print whose sources agree), web_smoke_failed (signed-out smoke fails on /prints/5661).",
       "backup": "Not applicable: no persistent state changes.",
       "validation": [
         "services/api/tests/test_archived_sources_disagree.py",
+        "services/api/tests/test_index_value_withheld.py",
         "apps/web/src/components/ui/MarketIndexValue.test.tsx",
         "apps/web/src/lib/marketIndexConfidence.test.ts"
       ]
@@ -125,8 +145,8 @@
         "services/api/app/services/print_analytics.py",
         "apps/web/src/components/ui/PrintAnalyticsSection.tsx"
       ],
-      "observation_window": "Verify staging merge after the owner's hand merge; then, the same day on staging, GET /prints/{id}/analytics carries sources_disagree on its headline, print 5686 shows no archived gold figure, no Market Index tooltip figure on its disagreeing days and a tile that reads 'Sources disagree', while a print within 1.5x still shows all of them."
+      "observation_window": "Verify staging merge after the owner's hand merge; then, the same day on staging, GET /prints/{id}/analytics carries sources_disagree on its headline, print 5686 shows no archived gold figure, no Market Index tooltip figure on its disagreeing days and a tile that reads 'Sources disagree', while a print within 1.5x still shows all of them. GET /prints/5686/market-index returns index_value_jpy null with sources_disagree true; GET /prints/3819/market-index returns its figure with sources_disagree false."
     }
   },
-  "diff_sha256": "80174bef664933ac07f2660bb90c18fb1c46f94d5869c5ab504b0694e8b2f3ef"
+  "diff_sha256": "4f32357b3862f7bdbbca12f742153774c5397b033bbb31ef2a1ae598b7a373fa"
 }
