@@ -118,4 +118,4 @@ def test_response_models_publish_the_flag(db_session, world):
     assert headline["sources_disagree"] is True
     point = market_index_points(payload)[0]
     assert point["sources_disagree"] is True
-    assert point["value_jpy"] == 16400  # the stored value is untouched
+    assert point["value_jpy"] is None  # withheld in the response

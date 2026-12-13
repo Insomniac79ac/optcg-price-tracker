@@ -48,6 +48,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import CanonicalCard, CardPrint, PriceObservation, ReleaseProduct, Source
+from app.schemas import shown_index_value
 from app.schemas import (
     CardPrintOut,
     CardPrintSiblingOut,
@@ -463,7 +464,8 @@ def list_print_catalogue(
 
         def sort_key(p: CardPrint):
             index = index_by_print[p.id]
-            value = index.index_value_jpy
+            # A withheld figure sorts with the missing ones.
+            value = shown_index_value(index)
             missing = value is None
             magnitude = value if value is not None else 0
             if sort == "index_desc":

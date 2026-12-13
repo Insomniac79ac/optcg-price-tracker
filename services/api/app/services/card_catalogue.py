@@ -24,7 +24,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import Card
-from app.schemas import CardCatalogueFacetsOut, CardCatalogueItemOut
+from app.schemas import CardCatalogueFacetsOut, CardCatalogueItemOut, shown_index_value
 from app.services.market_index import get_market_index_for_cards
 
 SortKey = Literal["card_code", "name", "index_desc", "index_asc", "updated"]
@@ -122,7 +122,8 @@ def list_catalogue(
 
         def sort_key(card: Card):
             index = index_by_card[card.id]
-            value = index.index_value_jpy
+            # A withheld figure sorts with the missing ones.
+            value = shown_index_value(index)
             # None (index unavailable) always sorts after every priced card,
             # in both directions - deterministic secondary order by id.
             missing = value is None

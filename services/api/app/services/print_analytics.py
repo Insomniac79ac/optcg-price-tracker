@@ -369,7 +369,8 @@ def _headline(snapshots: list[MarketIndexSnapshot]) -> dict:
             # null: "no source was eligible" is a coverage answer worth
             # publishing, and dropping it would leave the panel unable to say
             # why there is no number.
-            "coverage_status": snapshots[-1].coverage_status if snapshots else None,            "sources_disagree": False,
+            "coverage_status": snapshots[-1].coverage_status if snapshots else None,
+            "sources_disagree": False,
         }
 
     if _row_sources_disagree(valued[-1]):
@@ -424,7 +425,8 @@ def _headline(snapshots: list[MarketIndexSnapshot]) -> dict:
         "change": change,
         "change_unavailable_reason": reason,
         "observed_days": len({row.snapshot_date for row in valued}),
-        "coverage_status": end.coverage_status,        "sources_disagree": False,
+        "coverage_status": end.coverage_status,
+        "sources_disagree": False,
     }
 
 
