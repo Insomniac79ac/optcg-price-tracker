@@ -78,5 +78,5 @@
       "observation_window": "After the owner's hand merge and Verify staging merge, one connection-check run and one db-diagnostic runbook-role-attributes run, each status ok with credential role; then the first scheduled db-diagnostic after the merge, status ok with credential role. see private review"
     }
   },
-  "diff_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  "diff_sha256": "60597737c14e32e21f28da0fadf8b069fffbcb4ccd1b2aea29cdf9ee5d2c4db5"
 }
