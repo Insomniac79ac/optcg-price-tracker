@@ -74,6 +74,13 @@ export interface PrintMarketIndex {
    * backward-compatibility reason as `constraint` - a deployed API that
    * predates the field simply omits it. */
   source_price_range?: { low_jpy: number; high_jpy: number } | null;
+  /** True when the backend found the cheapest and dearest admissible sources
+   * more than 1.5x apart (schemas.range_sources_disagree, M1a). The print page
+   * then withholds its headline figure, because the index is a middle value
+   * no source reported. Decided in the API; the browser computes no threshold.
+   * Optional: an API that predates the field omits it, and absent or null is
+   * read as "no disagreement reported", never as true. */
+  sources_disagree?: boolean | null;
   index_value_jpy: number | null;
   calculation_method: string;
   source_count: number;
