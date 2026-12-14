@@ -92,5 +92,5 @@
       "observation_window": "apply-migration dry run and apply runs; then the ST-37 and ST-38 releases show released_on 2026-12-19 in the release chronology."
     }
   },
-  "diff_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  "diff_sha256": "73d445d79eabc770339752f481d548e2e680f3d5fa91fe2b1b12be2d13586545"
 }
