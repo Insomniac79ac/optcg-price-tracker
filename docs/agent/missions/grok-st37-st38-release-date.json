@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "mission": "ST-37 and ST-38 JP release dates (step after the st-37 and st-38 catalogue imports of #361). Data migration fb757d444b30 on b7c3e5a91d42 sets released_on 2026-12-19 and release_date_source DATE_VERIFIED_SINGLE_SOURCE on the bandai_jp ST-37 and ST-38 release products only when each is still undated, same pattern as e216c1c45131 (catalogue plus official code match; no insert or delete). Frozen input docs/evidence/st37-st38-release-date-2026-12-14.json: Bandai JP product pages st37.html and st38.html and the JP products list read 2026-12-14, each 2026\u5e7412\u670819\u65e5(\u571f). apply_migration.py allowlists fb757d444b30 on b7c3e5a91d42. Order after merge: the st-37 and st-38 imports are applied first; then the owner approves the apply-migration dry run, then the apply; then a fleet PR records revision fb757d444b30.",
+  "classification": "AMBER",
+  "impacts": [
+    {
+      "files": [
+        "services/api/alembic/versions/fb757d444b30_st37_st38_release_date.py",
+        "docs/evidence/st37-st38-release-date-2026-12-14.json"
+      ],
+      "effects": [
+        "migration"
+      ],
+      "reason": "Data-only migration: updates at most two release_products rows (bandai_jp ST-37 and ST-38, released_on null) to 2026-12-19 with source DATE_VERIFIED_SINGLE_SOURCE; downgrade clears only that exact value. No schema change. Applied after merge only by the owner-approved apply-migration runbook."
+    },
+    {
+      "files": [
+        "scripts/ops/apply_migration.py"
+      ],
+      "effects": [
+        "infrastructure"
+      ],
+      "reason": "apply-migration allowlist gains the pair fb757d444b30 on b7c3e5a91d42. No secret, gate, permission or timeout change."
+    },
+    {
+      "files": [
+        "scripts/tests/test_ops_apply_migration.py",
+        "services/api/tests/test_st37_st38_release_date.py",
+        "services/api/tests/test_st37_st38_release_date_postgres.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Allowlist pair and rendered plan (two guarded UPDATEs, row locks only); codes match what the import derives from Bandai titles; upgrade dates only the undated ST-37 and ST-38 products, leaves ST-36, EB-05 and an already dated ST-37 alone, downgrade reverts only its own value (Postgres test runs in CI)."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "release_products (two rows: bandai_jp ST-37 and ST-38)",
+        "ops-write apply-migration"
+      ],
+      "routes": [
+        "release chronology and Market Value release ordering read released_on; no source route"
+      ],
+      "dependencies": [
+        "staging a6314732 or later",
+        "#361 (st-37 and st-38 import scopes) merged and both imports applied before the apply-migration run; on a database without the products the revision changes no rows",
+        "one DATA delivery at a time",
+        "then apply-migration fb757d444b30 dry run and apply (owner), then fleet revision PR"
+      ],
+      "deployment_impact": "API, market-index-snapshot and official-images-mirror rebuild from Git (API image). No collector release, no collector pin or evidence refresh. Until apply-migration runs, staging stays on revision b7c3e5a91d42 and ST-37 and ST-38 stay undated.",
+      "database_writes": 2,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 30
+    },
+    "recovery": {
+      "artifact": "a6314732aa5337bea566f7d48c5ee789e07a969e",
+      "procedure": "Native revert PR with its own mission file before apply; after apply, Alembic downgrade to b7c3e5a91d42 clears only these values (separate owner decision).",
+      "trigger": "The apply dry run shows any row other than ST-37 or ST-38 changing, or Bandai's JP product pages show another date.",
+      "backup": "Railway Postgres backup under 24 h (required by apply-migration).",
+      "validation": [
+        "services/api/tests/test_st37_st38_release_date.py",
+        "services/api/tests/test_st37_st38_release_date_postgres.py",
+        "scripts/tests/test_ops_apply_migration.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "services/api/alembic/versions/fb757d444b30_st37_st38_release_date.py"
+      ],
+      "observation_window": "apply-migration dry run and apply runs; then the ST-37 and ST-38 releases show released_on 2026-12-19 in the release chronology."
+    }
+  },
+  "diff_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}
