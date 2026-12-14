@@ -84,5 +84,5 @@
       "observation_window": "The catalogue-import dry run for each scope, then official-series-index and web-smoke after each apply."
     }
   },
-  "diff_sha256": "0\"}"
+  "diff_sha256": "8f4ef38be35c0013c66b872c920892bc2cd6e9a799fc28a00bc6f83cfc5d5124"
 }
