@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "mission": "Catalogue scopes for ST-37 and ST-38 (mission issue #360, catalogue only): add catalogue-import scopes st-37 (Bandai JP series 550037, スタートデッキ 砂漠の王女と海賊たち) and st-38 (series 550038, スタートデッキ バロックワークス), both series ids read from Bandai's JP card list picker on 2026-12-14 (17 cards each, release 2026-12-19). Merging writes nothing: each import is a separate ops-write dry run and an owner-approved apply. No release date, no collector change, no fleet change.",
+  "target": "staging",
+  "classification": "AMBER",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "docs/agent/CATALOGUE_IMPORT_SCOPES.json"
+      ],
+      "effects": [
+        "bulk_data"
+      ],
+      "reason": "New scopes st-37 and st-38: one coded series each (550037, 550038), no uncoded products, so a later catalogue-import can add only each deck's own Bandai entries."
+    },
+    {
+      "files": [
+        "scripts/tests/test_ops_catalogue_import.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "The committed st-37 and st-38 scopes resolve to exactly their series with no uncoded products or series, no exclusions, and are not report_only."
+    },
+    {
+      "files": [
+        "docs/agent/OPS_RUNBOOKS.md"
+      ],
+      "effects": [
+        "documentation"
+      ],
+      "reason": "Names the start deck scopes st-37 and st-38 and where their series ids came from."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "staging Postgres catalogue tables, only through owner-approved ops-write catalogue-import runs"
+      ],
+      "routes": [
+        "Bandai JP card list picker, series 550037 and 550038 pages and the scopes' images during the later import, 1 per second"
+      ],
+      "dependencies": [
+        "staging at a6314732 or later; no other open PR must merge first"
+      ],
+      "deployment_impact": "Merging changes nothing live and releases no collector (changed_runtime_inputs from the merge base: snkrdunk and yuyutei unchanged).",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 30
+    },
+    "recovery": {
+      "artifact": "a6314732aa5337bea566f7d48c5ee789e07a969e",
+      "procedure": "Code: native revert PR with its own mission file. Data: none from this merge; each later apply report lists created rows, restore from the Railway backup that apply requires or an owner-approved removal.",
+      "trigger": "A wrong series in the st-37 or st-38 scope, or a dry run that plans prints outside ST-37 or ST-38.",
+      "backup": "Not applicable to this merge: no schema or row change. The later apply refuses without a Railway Postgres backup under 24 hours old.",
+      "validation": [
+        "scripts/tests/test_ops_catalogue_import.py",
+        "scripts/tests/test_staging_mission.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "docs/agent/CATALOGUE_IMPORT_SCOPES.json"
+      ],
+      "observation_window": "The catalogue-import dry run for each scope, then official-series-index and web-smoke after each apply."
+    }
+  },
+  "diff_sha256": "0\"}"
+}
