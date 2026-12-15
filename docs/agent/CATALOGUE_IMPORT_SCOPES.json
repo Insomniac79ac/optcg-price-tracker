@@ -16,6 +16,20 @@
       ],
       "uncoded_products": []
     },
+    "st-37": {
+      "note": "ST-37 スタートデッキ 砂漠の王女と海賊たち【ST-37】 (coded, series 550037). Series id read from Bandai's JP card list picker on 2026-12-14 (17 cards). Release date is not set by the import (separate migration).",
+      "series": [
+        "550037"
+      ],
+      "uncoded_products": []
+    },
+    "st-38": {
+      "note": "ST-38 スタートデッキ バロックワークス【ST-38】 (coded, series 550038). Series id read from Bandai's JP card list picker on 2026-12-14 (17 cards). Release date is not set by the import (separate migration).",
+      "series": [
+        "550038"
+      ],
+      "uncoded_products": []
+    },
     "family-deck-set": {
       "note": "Phase 2: Family Deck Set (series 550701), established through the single-product catch-all amendment (owner 2026-10-26).",
       "series": [],
