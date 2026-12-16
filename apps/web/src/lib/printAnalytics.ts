@@ -82,6 +82,9 @@ export interface PrintAnalyticsHeadline {
   change_unavailable_reason: string | null;
   observed_days: number;
   coverage_status: string | null;
+  /** True when the newest archived value's sources disagree by more than 1.5x.
+   * Every value field is then null: the figure is withheld, not unavailable. */
+  sources_disagree?: boolean;
 }
 
 /** One drawn series, summarised by the SERVER - see PrintSeriesStatsOut.

@@ -423,7 +423,10 @@ def test_index_composition_counts_single_and_multi_source_prints(client, db_sess
     )
 
     composition = overview(client)["index_composition"]
-    assert composition["multi_source_prints"] == 1
+    # The base's two sources (Yuyu-Tei 120, SNKRDUNK 5000) are more than 1.5x
+    # apart, so its Market Index figure is withheld and it is not a priced
+    # print under the Market Index basis (owner, 13 Dec 2026).
+    assert composition["multi_source_prints"] == 0
     assert composition["single_source_prints"] >= 1
     # The concept does not exist for a single platform.
     assert overview(client, price_basis="source:yuyutei")["index_composition"] is None
