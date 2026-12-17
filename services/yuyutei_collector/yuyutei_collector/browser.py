@@ -7,7 +7,9 @@ options, no attempt to bypass a rendered challenge/denial page, one normal
 navigation attempt per URL per run - no retries after 403/429/challenge.
 """
 
+import hashlib
 import json
+import re
 import signal
 import time
 from contextlib import contextmanager
@@ -27,7 +29,54 @@ def log_event(event: str, **fields) -> None:
     never a pretty-printed multi-line dump (a single indent=2 dump of a
     full run's result previously exceeded Railway's log ingestion rate cap
     in the spike this was moved from)."""
-    print(json.dumps({"event": event, **fields}, separators=(",", ":"), ensure_ascii=False))
+    line = json.dumps({"event": event, **fields}, separators=(",", ":"), ensure_ascii=False)
+    try:
+        line.encode("utf-8")
+    except UnicodeEncodeError:
+        # A field holding text that cannot be encoded (a lone surrogate) is escaped, never
+        # allowed to raise at the print.
+        line = json.dumps({"event": event, **fields}, separators=(",", ":"))
+    print(line)
+
+
+# Copied unchanged from snkrdunk_collector.browser (#325). scripts/tests/
+# test_capture_text_helper_parity.py fails if the two copies differ.
+LOG_TEXT_MAX = 200
+
+
+def log_text(value, limit=LOG_TEXT_MAX):
+    """Free text for a log field: non-ASCII escaped, at most `limit` characters."""
+    if value is None:
+        return None
+    return str(value).encode("ascii", "backslashreplace").decode("ascii")[:limit]
+
+
+# Text that cannot be stored (a lone UTF-16 surrogate) is the one thing replaced in captured
+# page text (docs/agent/INVARIANTS.md). In a Python str a valid pair is already one astral
+# character, so any surrogate code point left is lone, including an unjoined high+low pair.
+LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+NORMALIZED_OFFSETS_MAX = 16
+
+
+def normalize_capture_text(text):
+    """(text, evidence). Text that encodes as UTF-8 is returned unchanged with evidence None.
+    Otherwise each lone surrogate becomes U+FFFD and the evidence holds the count, up to
+    NORMALIZED_OFFSETS_MAX "<offset>:<code point hex>" entries and the sha256 of the original
+    (encoded with surrogatepass): verifiable by hash, not rebuildable."""
+    if not isinstance(text, str):
+        return text, None
+    try:
+        text.encode("utf-8")
+        return text, None
+    except UnicodeEncodeError:
+        pass
+    found = [(m.start(), ord(m.group())) for m in LONE_SURROGATE.finditer(text)]
+    evidence = {
+        "lone_surrogates": len(found),
+        "offsets": [f"{offset}:{point:04x}" for offset, point in found[:NORMALIZED_OFFSETS_MAX]],
+        "original_sha256": hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest(),
+    }
+    return LONE_SURROGATE.sub("\ufffd", text), evidence
 
 
 class DeadlineExceeded(Exception):
@@ -81,19 +130,29 @@ def capture_response(page: Page, response, elapsed_s: float) -> dict:
     :func:`goto_and_capture`, which composes this with ``classify_capture`` and
     therefore keeps its existing result shape and behaviour.
     """
-    title = page.title()
-    html = page.content()
+    normalized: dict = {}
+
+    def captured(field, value):
+        value, evidence = normalize_capture_text(value)
+        if evidence is not None:
+            normalized[field] = evidence
+        return value
+
+    title = captured("page_title", page.title())
+    html = captured("html", page.content())
+    final_url = captured("final_url", page.url)
     status = response.status if response else None
     html_bytes = len(html.encode("utf-8"))
 
     return {
-        "final_url": page.url,
+        "final_url": final_url,
         "http_status": status,
         "navigation_ok": bool(response and response.ok),
         "page_title": title,
         "html_bytes": html_bytes,
         "elapsed_s": round(elapsed_s, 3),
         "html": html,
+        **({"text_normalized": normalized} if normalized else {}),
     }
 
 
@@ -127,9 +186,16 @@ def goto_and_capture_raw(page: Page, url: str) -> dict:
         page.wait_for_timeout(1500)
         elapsed = time.monotonic() - start
         return capture_response(page, resp, elapsed)
+    except DeadlineExceeded:
+        # The wall-clock deadline belongs to the caller that set it (the
+        # product and homepage watchdogs in collect, the run-level deadlines
+        # in discovery and identity evidence). Absorbing it here would turn a
+        # watchdog hit into an ordinary navigation error.
+        raise
     except Exception as exc:
         elapsed = time.monotonic() - start
-        return {"error": f"{type(exc).__name__}: {exc}", "elapsed_s": round(elapsed, 3)}
+        return {"error": log_text(f"{type(exc).__name__}: {exc}"), "error_class": type(exc).__name__,
+                "elapsed_s": round(elapsed, 3)}
 
 
 def goto_and_capture(page: Page, url: str, expected_markers: list[str] | None = None) -> dict:
@@ -251,7 +317,8 @@ class TurnBrowser:
                 log_event(
                     "browser_teardown_error",
                     handle=label,
-                    error=f"{type(exc).__name__}: {exc}",
+                    error=log_text(f"{type(exc).__name__}: {exc}"),
+                    error_class=type(exc).__name__,
                 )
         self._playwright = self.browser = self.context = self.meter = None
         self.warm = False

@@ -117,6 +117,19 @@ class VerificationTests(unittest.TestCase):
             with self.assertRaises(state.VerificationError):
                 self.validate(e)
 
+    def test_catalogue_range_bounds_and_message(self):
+        for ok in (4000, 5030, 6000):
+            e = copy.deepcopy(self.evidence)
+            e['database']['coverage'][0].update(canonical_variants=ok)
+            self.validate(e)
+        for bad in (3999, 6001):
+            e = copy.deepcopy(self.evidence)
+            e['database']['coverage'][0].update(canonical_variants=bad)
+            with self.assertRaises(state.VerificationError) as caught:
+                self.validate(e)
+            self.assertIn(f'canonical_variants {bad}', str(caught.exception))
+            self.assertIn('reviewed 4000 to 6000', str(caught.exception))
+
     def test_nonstaging_destinations_refused_before_network(self):
         for url in ('https://example.com/health', 'https://staging.cardpirate.app.evil.test/'):
             with self.assertRaises(state.VerificationError):

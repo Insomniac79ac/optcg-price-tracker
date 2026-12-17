@@ -70,6 +70,7 @@ from sqlalchemy import distinct, func, select
 from sqlalchemy.orm import Session
 
 from app.models import CanonicalCard, CardPrint, PriceObservation, ReleaseProduct, Source
+from app.schemas import shown_index_value
 from app.services.release_scope import resolve_release_scope
 from app.services.print_catalogue import effective_rarity_sql
 from app.services.print_market_index import INDEX_EVIDENCE_PRICE_TYPES
@@ -496,7 +497,8 @@ def list_bases(db: Session) -> list[dict]:
     print_ids = scoped_print_ids(db)
     indexes = _all_indexes(db, prints_with_observations(db, print_ids))
 
-    index_usable = sum(1 for i in indexes.values() if i.index_value_jpy is not None)
+    # A withheld figure (sources disagree) does not count as priced.
+    index_usable = sum(1 for i in indexes.values() if shown_index_value(i) is not None)
     bases: list[dict] = [
         {
             "key": MARKET_INDEX_BASIS,

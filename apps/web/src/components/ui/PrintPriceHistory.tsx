@@ -708,7 +708,7 @@ function SeriesTooltip({
               {detail.label}
             </span>
             <span className="mono tabular ml-auto shrink-0 text-[11px] font-medium text-text-primary">
-              {formatJpy(detail.valueJpy)}
+              {detail.sourcesDisagree ? "Sources disagree" : formatJpy(detail.valueJpy)}
             </span>
           </li>
         ))}
@@ -745,6 +745,7 @@ function SeriesTooltip({
  */
 function detailCaveat(detail: SeriesPointDetail): string | null {
   if (detail.plotted) return null;
+  if (detail.sourcesDisagree) return null;
   if (detail.valueJpy === null) return `${detail.label}: no value recorded that day`;
   const copy = describeSourceConstraint(detail.constraint);
   return copy

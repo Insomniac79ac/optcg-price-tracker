@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "mission": "Owner t1422u 2026-12-14 ('ci patch a'): the GitHub runner's packages.microsoft.com apt source returned 403 ('no longer signed') during 'python -m playwright install --with-deps chromium' and failed #361's delivery run 49259569845 before any check. Remove apt source files that name packages.microsoft.com immediately before each of the four --with-deps installs. No workflow installs anything from that source. Patch v2 sha256 651416f0, patch-id a5b6d079, applied unchanged.",
+  "target": "staging",
+  "classification": "RED",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": true,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "owner_approvals": {
+    "security_or_secrets_policy": "https://github.com/Insomniac79ac/content-pipeline/blob/4edf45f2ea9a82d4f4fcf033c5af77ec4293a1b1/ops/decisions.md"
+  },
+  "impacts": [
+    {
+      "files": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/ops-readonly.yml",
+        ".github/workflows/staging-delivery.yml",
+        ".github/workflows/staging-verify.yml"
+      ],
+      "effects": [
+        "infrastructure"
+      ],
+      "reason": "One added line per file, inside the existing run block and directly before 'python -m playwright install --with-deps chromium': '{ sudo grep -rlZ packages.microsoft.com /etc/apt/sources.list.d/ || true; } | xargs -0 -r sudo rm -f'. Build supply chain (runner apt sources), so RED and owner hand merge. No new step, action, secret, permission, environment or network call."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "GitHub-hosted runner apt sources in the four workflows"
+      ],
+      "routes": [
+        "ci.yml staging-automerge",
+        "staging-delivery.yml deliver",
+        "staging-verify.yml Verify staging merge",
+        "ops-readonly.yml browser installs"
+      ],
+      "dependencies": [
+        "staging at fe6110f5 or later"
+      ],
+      "deployment_impact": "None: no API, website, worker or collector change, no migration. RED: owner hand merge, never armed. The push-triggered Verify staging merge on the merge commit is the first run of the added line.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 1
+    },
+    "recovery": {
+      "artifact": "fe6110f5ec251a999e0cb15a677b19f73295df53",
+      "procedure": "Native revert PR of this merge with its own docs/agent/missions/<name>.json, through the same route and hand merge.",
+      "trigger": "Verify staging merge fails at the added line or at the browser install after this merge.",
+      "backup": "Not applicable: no schema or row change.",
+      "validation": [
+        "scripts/tests/test_staging_policy.py",
+        "scripts/tests/test_staging_mission.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        ".github/workflows/staging-verify.yml"
+      ],
+      "observation_window": "The Verify staging merge run on the merge commit: the added line runs and the playwright install step passes."
+    }
+  },
+  "diff_sha256": "b6a8008ce0d0c6da000a9d9352e0d68f855dd3310b32de959c81858e7ff0d5ec"
+}

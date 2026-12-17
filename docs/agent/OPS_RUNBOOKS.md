@@ -118,12 +118,19 @@ candidate judged; its SHA-256 equals a dry run's on unchanged state, and the app
 owner's approval in `staging-ops`.
 
 `approve-f1-batch` (D9 F1, `scripts/ops/f1_approve.py`): approves current exact Yuyu-Tei
-proposals made by the F1 rule (reason `unique_listing_kind_resolves_one_release_sibling`) or
+proposals made by the F1 rule (reason `unique_listing_kind_resolves_one_release_sibling`),
 resolved by a retained physical artwork review (reason
-`retained_positive_unique_physical_artwork_review`, owner 2026-10-29) in batches of about 500
-(`count`, default 500, at most 600), through the admin page's own `approve_exact_proposal`, so
-every admin guard applies. Each proposal names exactly one of the two rules; the summary counts
-the batch per rule (`rules`) and each `batch-detail.json` row carries its `rule`.
+`retained_positive_unique_physical_artwork_review`, owner 2026-10-29), or resolved because the
+card has exactly one eligible print in the resolved release (reason
+`exactly_one_eligible_print_in_resolved_release`, rule `one_eligible_print`, owner 2026-12-10) in
+batches of about 500 (`count`, default 500, at most 600), through the admin page's own
+`approve_exact_proposal`, so every admin guard applies. Each proposal names exactly one of the
+three rules; the summary counts the batch per rule (`rules`) and each `batch-detail.json` row
+carries its `rule`. The one-print reason carries no kind evidence of its own, so the batch also
+requires the listing's kind (plain, parallel or foil, from its title and rarity token) to be known
+and equal to the only print's kind; a listing that fails this is left out and counted under
+`excluded.one_eligible_print_listing_kind_not_print_kind`. `approve-snkr-batch` does not take
+this reason.
 
 1. Selects the batch read-only, oldest proposal first. Each proposal is re-checked against a fresh
    resolver run (same evidence digest, resolver version and sole recommended print), the candidate
@@ -268,6 +275,8 @@ catalogue-gap request (owner 2026-10-26).
    Coded set scopes: `eb-05` (550205) and `op-18` (550118, Mission 5 #274; series id from
    `official-series-index` run 43379261767, 119 Bandai entries on 2026-11-13; the import leaves
    the release date unset, it is set by its own data migration).
+   Start deck scopes `st-37` (550037) and `st-38` (550038): series ids read from Bandai's card list
+   picker on 2026-12-14, 17 cards each; the import leaves the release date unset here too.
    `exclude_entry_ids` (entry id and reason) leaves named entries out: they get no image and are
    filtered at the planner's input, after the importer measured sibling counts over the whole
    snapshot, so every other entry plans as before. The summary prints each excluded entry by id

@@ -462,12 +462,16 @@ function LiveMarket({
       <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border-muted/60 pb-3">
         <span className="text-[12px] text-text-secondary">Current Market Value</span>
         <div className="text-right">
-          <MarketIndexValue
-            index={print.marketIndex}
-            size="lg"
-            tone="gold"
-            showCoverage={true}
-          />
+          {print.marketIndex.sources_disagree === true ? (
+            <WithheldHeadline />
+          ) : (
+            <MarketIndexValue
+              index={print.marketIndex}
+              size="lg"
+              tone="gold"
+              showCoverage={true}
+            />
+          )}
         </div>
       </div>
       <SourceContributionQualifier index={print.marketIndex} />
@@ -497,6 +501,25 @@ function LiveMarket({
           section they belong in. */}
       {historyStatus === "ready" && <PrintPriceSeriesRows view={history} />}
     </section>
+  );
+}
+
+/** The headline when the sources behind it disagree (M1a, owner t1311u).
+ *
+ * The backend sets `sources_disagree` when the cheapest and dearest admissible
+ * source values are more than 1.5x apart. The index is then a middle value
+ * that no source reported, so no figure is shown here at all: the source
+ * panels and the "Source range" line below carry every real price, low to
+ * high. Nothing is computed in the browser, and `confidence` is not read (see
+ * src/lib/marketIndexConfidence.test.ts). */
+function WithheldHeadline() {
+  return (
+    <div data-testid="headline-withheld">
+      <div className="text-sm font-semibold text-text-primary">Sources disagree</div>
+      <p className="mt-1 text-[11px] leading-snug text-text-secondary">
+        No single price shown. See each source price and the source range below.
+      </p>
+    </div>
   );
 }
 
