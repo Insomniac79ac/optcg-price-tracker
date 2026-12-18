@@ -25,6 +25,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from app.schemas import shown_index_value
 from app.services.print_series import KIND_MARKET_INDEX, KIND_SOURCE
 
 MARKET_INDEX_BASIS = KIND_MARKET_INDEX
@@ -99,7 +100,8 @@ def usable_basis_value(index: Any, basis: BasisRequest) -> int | None:
     works the day it is registered, with no edit here.
     """
     if basis.kind == KIND_MARKET_INDEX:
-        return index.index_value_jpy
+        # Withheld when the sources disagree, so the print is unpriced here.
+        return shown_index_value(index)
     for source_value in index.source_values:
         if source_value.source != basis.source_name:
             continue

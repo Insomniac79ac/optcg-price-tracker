@@ -127,6 +127,9 @@ export interface MarketIndex {
    * Optional for the same backward-compatibility reason as `constraint`. */
   source_semantics_version?: number;
   index_value_jpy: number | null;
+  /** Set by the print-scoped API when the sources behind the index disagree
+   * by more than 1.5x; absent on the legacy card-keyed shape. */
+  sources_disagree?: boolean | null;
   calculation_method: string;
   source_count: number;
   coverage_status: "full" | "limited" | "none";

@@ -232,6 +232,21 @@ function PrintChartExportAction({
  * chart directly below.
  */
 function AnalyticsHeadline({ headline }: { headline: PrintAnalyticsHeadline }) {
+  // The newest archived value is a middle value no source reported, so the
+  // server withholds it (and every figure measured from it). Say so instead of
+  // "Index unavailable", which would claim there is no data.
+  if (headline.sources_disagree === true) {
+    return (
+      <div className="mt-2" data-testid="print-analytics-withheld">
+        <p className="text-base font-medium text-text-primary">Sources disagree</p>
+        <p className="mt-1.5 text-[11px] leading-snug text-text-secondary">
+          No single Market Value is recorded while the source prices are far apart.
+          See the source prices below.
+        </p>
+      </div>
+    );
+  }
+
   // A print with no archived index has no headline to render. Never ¥0, and
   // never a dash standing where a price belongs - see the same rule in
   // MarketIndexValue and app.services.market_index.

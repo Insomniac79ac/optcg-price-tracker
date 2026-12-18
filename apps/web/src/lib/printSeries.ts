@@ -94,6 +94,9 @@ export interface PrintSeriesPoint {
   coverage_status?: string | null;
   source_price_range_low_jpy?: number | null;
   source_price_range_high_jpy?: number | null;
+  /** True on a market_index point whose source range spans more than 1.5x.
+   * Set by the API; the chart never computes it. */
+  sources_disagree?: boolean;
 }
 
 /** A run of points measured the same way. A boundary between two of these is
@@ -274,11 +277,19 @@ export function selectableSeries(
  *     platform-minimum listing, say). The number is real and stays available
  *     to the tooltip; it is not a price this card traded at.
  *
+ *   - sources_disagree === true - an archived Market Index day whose sources
+ *     were more than 1.5x apart. The index that day was a middle value no
+ *     source reported, so it is neither drawn nor shown in the tooltip.
+ *
  * An ABSENT `eligible` reads as plottable: an API that never classified a
  * point has not disqualified it, the same reading @/lib/printPriceHistory
  * takes. */
 function isPlottable(point: PrintSeriesPoint): boolean {
-  return point.value_jpy !== null && point.eligible !== false;
+  return (
+    point.value_jpy !== null &&
+    point.eligible !== false &&
+    point.sources_disagree !== true
+  );
 }
 
 /** One continuous line. Never spans a server segment, and never crosses a
@@ -306,6 +317,8 @@ export interface SeriesPointDetail {
   plotted: boolean;
   constraint: string | null;
   coverageStatus: string | null;
+  /** True for a market_index day withheld because its sources disagreed. */
+  sourcesDisagree: boolean;
 }
 
 export interface SeriesChartRow {
@@ -482,10 +495,11 @@ export function buildSeriesChartModel(
           seriesKey: series.key,
           label,
           kind: series.kind,
-          valueJpy: point.value_jpy,
+          valueJpy: point.sources_disagree === true ? null : point.value_jpy,
           plotted,
           constraint: point.constraint ?? null,
           coverageStatus: point.coverage_status ?? null,
+          sourcesDisagree: point.sources_disagree === true,
         });
       }
     }

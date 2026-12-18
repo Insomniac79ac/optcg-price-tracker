@@ -1,0 +1,39 @@
+{
+  "purpose": "Frozen input for Alembic revision fb757d444b30 (ST-37 and ST-38 JP release date).",
+  "status": "FINAL: Bandai JP product pages read 2026-12-14 by the CP release watcher; the date matches the owner's own read of 2026-12-10",
+  "accepted_mapping": [
+    {
+      "source_catalogue": "bandai_jp",
+      "official_code": "ST-37",
+      "release_date": "2026-12-19",
+      "classification": "DATE_VERIFIED_SINGLE_SOURCE"
+    },
+    {
+      "source_catalogue": "bandai_jp",
+      "official_code": "ST-38",
+      "release_date": "2026-12-19",
+      "classification": "DATE_VERIFIED_SINGLE_SOURCE"
+    }
+  ],
+  "observations": [
+    {
+      "source_url": "https://www.onepiece-cardgame.com/products/st37.html",
+      "observed_text": "発売日 2026年12月19日(土)",
+      "observed_at": "2026-12-14T08:51:00+08:00",
+      "observed_by": "CP release watcher (HTTP GET of the official JP product page)"
+    },
+    {
+      "source_url": "https://www.onepiece-cardgame.com/products/st38.html",
+      "observed_text": "発売日 2026年12月19日(土)",
+      "observed_at": "2026-12-14T08:51:00+08:00",
+      "observed_by": "CP release watcher (HTTP GET of the official JP product page)"
+    },
+    {
+      "source_url": "https://www.onepiece-cardgame.com/products/",
+      "observed_text": "ST-37 and ST-38 listed at 2026.12.19(土)",
+      "observed_at": "2026-12-14T08:51:00+08:00",
+      "observed_by": "CP release watcher (HTTP GET of the official JP products list, page 1)"
+    }
+  ],
+  "single_source_reason": "Only the official JP product pages state the JP date. Regional English releases are different products and are not used."
+}

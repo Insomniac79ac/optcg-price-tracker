@@ -50,6 +50,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import MarketIndexSnapshot, PriceObservation
+from app.schemas import bounds_sources_disagree
 from app.services.customer_prices import customer_price_clause
 from app.services.card_pirate_index_read import (
     WINDOW_DAYS,
@@ -68,6 +69,7 @@ from app.services.print_series import build_print_series
 # about the WINDOW's contents rather than about methodology.
 CHANGE_UNAVAILABLE_NO_VALUE = "no_archived_value_in_window"
 CHANGE_UNAVAILABLE_SINGLE_POINT = "single_point_window"
+CHANGE_UNAVAILABLE_SOURCES_DISAGREE = "sources_disagree"
 
 # The refusal a per-series change falls back to when the two ends sit in
 # different segments but no break between them can be named. Structurally
@@ -80,6 +82,7 @@ __all__ = [
     "CHANGE_UNAVAILABLE_NO_VALUE",
     "CHANGE_UNAVAILABLE_SEGMENT_BOUNDARY",
     "CHANGE_UNAVAILABLE_SINGLE_POINT",
+    "CHANGE_UNAVAILABLE_SOURCES_DISAGREE",
     "WINDOW_TOKENS",
     "get_print_analytics",
     "is_supported_window",
@@ -228,6 +231,21 @@ def _valued(
     return [row for row in snapshots if row.index_value_jpy is not None]
 
 
+def _row_sources_disagree(row: MarketIndexSnapshot) -> bool:
+    """True when this archived row's stored source range spans more than 1.5x
+    (the rule PrintMarketIndexOut.sources_disagree applies to the live value)."""
+    return bounds_sources_disagree(
+        row.source_price_range_low_jpy, row.source_price_range_high_jpy
+    )
+
+
+def _agreeing(snapshots: list[MarketIndexSnapshot]) -> list[MarketIndexSnapshot]:
+    """The valued snapshots whose sources agree: the only archived days whose
+    Market Index value may be published, because a disagreeing day's value is a
+    middle value that no source reported."""
+    return [row for row in _valued(snapshots) if not _row_sources_disagree(row)]
+
+
 def _change(
     start: MarketIndexSnapshot,
     end: MarketIndexSnapshot,
@@ -298,7 +316,7 @@ def _with_spliced_change(
     """
     from app.services.market_index_splice import spliced_ratio_between
 
-    valued = _valued(snapshots)
+    valued = _agreeing(snapshots)
     start, end = valued[0], valued[-1]
     ratio = spliced_ratio_between(db, print_id, start, end)
     if ratio is None:
@@ -352,8 +370,31 @@ def _headline(snapshots: list[MarketIndexSnapshot]) -> dict:
             # publishing, and dropping it would leave the panel unable to say
             # why there is no number.
             "coverage_status": snapshots[-1].coverage_status if snapshots else None,
+            "sources_disagree": False,
         }
 
+    if _row_sources_disagree(valued[-1]):
+        # The newest archived value is a middle value no source reported, so
+        # no figure from this window is published for it.
+        return {
+            "current_value_jpy": None,
+            "current_as_of": None,
+            "starting_value_jpy": None,
+            "starting_as_of": None,
+            "low_value_jpy": None,
+            "low_as_of": None,
+            "high_value_jpy": None,
+            "high_as_of": None,
+            "change": None,
+            "change_unavailable_reason": CHANGE_UNAVAILABLE_SOURCES_DISAGREE,
+            "observed_days": len({row.snapshot_date for row in valued}),
+            "coverage_status": valued[-1].coverage_status,
+            "sources_disagree": True,
+        }
+
+    # Days whose sources disagreed are left out of start, low, high and the
+    # change, the same days the chart leaves off its Market Index line.
+    valued = _agreeing(snapshots)
     start, end = valued[0], valued[-1]
     # `min`/`max` on the value, ties broken by the EARLIEST day: a price first
     # reached on the 3rd and matched on the 7th was reached on the 3rd, and
@@ -385,6 +426,7 @@ def _headline(snapshots: list[MarketIndexSnapshot]) -> dict:
         "change_unavailable_reason": reason,
         "observed_days": len({row.snapshot_date for row in valued}),
         "coverage_status": end.coverage_status,
+        "sources_disagree": False,
     }
 
 
@@ -413,6 +455,11 @@ def _plotted_points(series: dict) -> list[tuple[int, dict]]:
             if point.get("value_jpy") is None:
                 continue
             if point.get("eligible") is False:
+                continue
+            if bounds_sources_disagree(
+                point.get("source_price_range_low_jpy"),
+                point.get("source_price_range_high_jpy"),
+            ):
                 continue
             out.append((index, point))
     return out
@@ -541,6 +588,11 @@ def _series_stats(series_payload: list[dict], headline: dict) -> list[dict]:
     """
     stats: list[dict] = []
     for series in series_payload:
+        if series.get("key") == "market_index" and headline.get("sources_disagree"):
+            # The newest archived index value is withheld, so no Market Index
+            # summary is published either: an older day's figure must not
+            # stand in as the current one.
+            continue
         plotted = _plotted_points(series)
         if not plotted:
             continue

@@ -556,6 +556,7 @@ describe("H. constrained and unrecorded observations", () => {
         plotted: false,
         constraint: "platform_floor",
         coverageStatus: null,
+        sourcesDisagree: false,
       },
     ]);
   });
@@ -608,6 +609,45 @@ describe("H. constrained and unrecorded observations", () => {
       valueJpy: null,
       plotted: false,
       coverageStatus: "none",
+    });
+  });
+
+  it("leaves a day whose sources disagree off the Market Index line and out of its tooltip", () => {
+    const payload = history([
+      marketIndex([
+        segment(
+          [
+            point("2026-09-01", 4100, { index_version: 3, coverage_status: "full" }),
+            // A middle value no source reported: never drawn, never shown.
+            point("2026-09-02", 16400, {
+              index_version: 3,
+              coverage_status: "full",
+              source_price_range_low_jpy: 12800,
+              source_price_range_high_jpy: 19999,
+              sources_disagree: true,
+            }),
+            point("2026-09-03", 4180, { index_version: 3, coverage_status: "full" }),
+          ],
+          { index_version: 3 },
+        ),
+      ]),
+    ]);
+    const model = buildSeriesChartModel(payload, allKeys(payload));
+    const [index] = model.series;
+
+    expect(index.strokes).toHaveLength(2);
+    expect(index.plottedCount).toBe(2);
+    expect(index.pointCount).toBe(3);
+    const values = model.rows.flatMap((row) =>
+      index.strokes.map((stroke) => row[stroke.dataKey]).filter((v) => v !== undefined),
+    );
+    expect(values).toEqual([4100, 4180]);
+
+    const day = model.rows.find((row) => row.day === "2026-09-02")!;
+    expect(day.detail[0]).toMatchObject({
+      valueJpy: null,
+      plotted: false,
+      sourcesDisagree: true,
     });
   });
 
@@ -692,6 +732,7 @@ describe("I. what the client must never depend on", () => {
       "label",
       "plotted",
       "seriesKey",
+      "sourcesDisagree",
       "valueJpy",
     ]);
   });

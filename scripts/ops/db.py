@@ -115,7 +115,7 @@ READONLY_ROLE = "atlas_ops_ro"
 READONLY_USER_ENV = "STAGING_READONLY_PGUSER"
 READONLY_PASSWORD_ENV = "STAGING_READONLY_PGPASSWORD"
 READONLY_RUNBOOKS_ENV = "STAGING_READONLY_RUNBOOKS"
-ROLE_ONLY_RUNBOOKS: frozenset[str] = frozenset()
+ROLE_ONLY_RUNBOOKS: frozenset[str] = frozenset({"db-diagnostic", "connection-check"})
 # Read runbooks that may move to the role: the plan's ten (G6 then G7) plus role-proof.
 # staging-state keeps the owner credential (it reads app_log_events free text). storage-rates,
 # fleet-vs-receipt and web-smoke read no database. Write runbooks and their dry runs never use the role.
