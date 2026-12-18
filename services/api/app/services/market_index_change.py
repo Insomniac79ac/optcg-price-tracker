@@ -53,7 +53,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import MarketIndexSnapshot
-from app.schemas import MarketIndexSourceValueOut, PrintMarketIndexOut
+from app.schemas import MarketIndexSourceValueOut, PrintMarketIndexOut, shown_index_value
 
 # The one window this contract offers. Not configurable, because a caller that
 # could ask for "5d" would be asking for a baseline that may not exist and
@@ -244,7 +244,8 @@ def _change_for(
         baseline_index_version=snapshot.index_version,
         baseline_source_semantics_version=snapshot.source_semantics_version,
         baseline_source_values=snapshot_source_values(snapshot),
-        current_value=market_index.index_value_jpy,
+        # A withheld current figure gives no change (refused as a null value).
+        current_value=shown_index_value(market_index),
         current_index_version=market_index.index_version,
         current_source_semantics_version=market_index.source_semantics_version,
         current_source_values=market_index.source_values,
@@ -254,8 +255,9 @@ def _change_for(
 
     # Narrowed by the guards above; asserted for the type checker only.
     assert snapshot.index_value_jpy is not None
-    assert market_index.index_value_jpy is not None
-    return _percent_change(snapshot.index_value_jpy, market_index.index_value_jpy)
+    current = shown_index_value(market_index)
+    assert current is not None
+    return _percent_change(snapshot.index_value_jpy, current)
 
 
 def get_index_change_7d_for_prints(

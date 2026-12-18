@@ -116,6 +116,7 @@ jobs:
           fi
           if [ "$RUNBOOK" = web-smoke ]; then
             pip install -q playwright==1.58.0
+            { sudo grep -rlZ packages.microsoft.com /etc/apt/sources.list.d/ || true; } | xargs -0 -r sudo rm -f
             python -m playwright install --with-deps chromium
           fi
       - name: Run runbook

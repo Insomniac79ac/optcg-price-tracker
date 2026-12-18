@@ -10,7 +10,7 @@ import json
 
 from playwright.sync_api import sync_playwright
 
-from yuyutei_collector.browser import deadline, log_event
+from yuyutei_collector.browser import deadline, log_event, normalize_capture_text
 from yuyutei_collector.card_code import CARD_CODE_RE
 
 # Re-exported, not redefined: discovery_listing, discovery_probe and
@@ -31,8 +31,9 @@ def list_category_products(set_slug: str, timeout_s: int = 60) -> list[dict]:
             resp = page.goto(url, wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(1500)
         status = resp.status if resp else None
-        html = page.content()
-        log_event("category_fetched", url=url, http_status=status, html_bytes=len(html.encode("utf-8")))
+        html, html_normalized = normalize_capture_text(page.content())
+        log_event("category_fetched", url=url, http_status=status, html_bytes=len(html.encode("utf-8")),
+                  **({"text_normalized": html_normalized} if html_normalized else {}))
 
         items = page.eval_on_selector_all(
             "a[href*='/sell/opc/card/']",

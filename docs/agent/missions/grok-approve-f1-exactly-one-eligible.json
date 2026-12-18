@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "mission": "approve-f1-batch accepts Yuyu-Tei proposals whose reason is exactly_one_eligible_print_in_resolved_release (a card with one eligible print in its resolved release), as a third rule beside the F1 rule and the retained physical artwork review. Same selection, same guards, same pinned list and per-proposal approval through approve_exact_proposal. One added condition: this reason carries no listing-kind evidence, so the listing's kind (plain, parallel or foil) must be known and equal the print's kind, else the proposal is left out and counted. approve-snkr-batch does not take the reason. Code only: no service file, no workflow, no schema change, no row written by this change. Later dry runs and applies stay owner-gated and apply only on a matching plan hash.",
+  "target": "staging",
+  "classification": "RED",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": true,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "owner_approvals": {
+    "identity_weakening": "https://github.com/Insomniac79ac/content-pipeline/blob/f6968570eea9d74a80bcf9c92f5003b3527fef22/ops/decisions.md#L477"
+  },
+  "impacts": [
+    {
+      "files": [
+        "scripts/ops/f1_approve.py"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "RULES gains exactly_one_eligible_print_in_resolved_release (rule one_eligible_print). select_batch leaves out and counts a proposal of that rule whose listing kind is unknown or differs from the print's kind (one_eligible_print_listing_kind_not_print_kind). Every other guard is unchanged: pending exact current group, one recommended pending alternative, fresh resolver run with the same digest, version and print, candidate state, listing mapping, priceable print, print not mapped elsewhere, print claimed once. The SNKRDUNK rule list is unchanged."
+    },
+    {
+      "files": [
+        "services/api/tests/test_approve_f1_one_eligible.py",
+        "scripts/tests/test_ops_runbooks.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Accept: a one-print proposal is selected, pinned, approved through the admin path and leaves the batch. Refuse: a parallel or unknown-kind listing against the only print, a proposal made stale by a second print, a print already mapped, a print claimed twice, two rules named together, the SNKRDUNK batch. Mutation checks: dropping the kind condition or the rule entry fails them."
+    },
+    {
+      "files": [
+        "docs/agent/OPS_RUNBOOKS.md"
+      ],
+      "effects": [
+        "documentation"
+      ],
+      "reason": "approve-f1-batch section names the third rule, the kind condition and the new exclusion count."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "ops-write approve-f1-batch (code path only; no run is part of this change)"
+      ],
+      "routes": [
+        "scripts/ops/f1_approve.py select_batch"
+      ],
+      "dependencies": [
+        "staging after #336 (35b1fa8d)"
+      ],
+      "deployment_impact": "None: ops script and tests only. No service, collector or worker file changes; no rollout.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 0
+    },
+    "recovery": {
+      "artifact": "35b1fa8d",
+      "procedure": "Native revert PR with its own mission file; a dry run lists nothing for the reason after the revert.",
+      "trigger": "A dry run selects a proposal whose listing kind differs from its print kind, or the batch approves a print the admin page would refuse.",
+      "backup": "Not applicable: this change writes no row. Any later apply approves proposals one transaction each and lists them.",
+      "validation": [
+        "services/api/tests/test_approve_f1_one_eligible.py",
+        "scripts/tests/test_ops_runbooks.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "scripts/ops/f1_approve.py"
+      ],
+      "observation_window": "The first approve-f1-batch dry run after merge: its batch-detail rows show rule, listing kind and print kind for review before any apply."
+    }
+  },
+  "diff_sha256": "3694abe9f02a221bdc6a8b465060a5386cbbc7eceb70152c425305a539177c9c"
+}

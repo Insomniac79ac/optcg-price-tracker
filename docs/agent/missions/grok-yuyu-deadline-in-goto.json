@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "mission": "Yuyu-Tei navigation deadline and hermetic unit tests (CEO AMBER approval, decisions 2026-12-05 15:05 MYT; tests folded in, decisions 2026-12-06 08:50 MYT). (1) goto_and_capture_raw re-raises DeadlineExceeded instead of turning it into an ordinary navigation error, so a wall-clock deadline set by the caller (the product and homepage watchdogs in collect, the run-level deadlines in discovery and identity evidence) reaches that caller. Every other exception is handled as before. (2) Yuyu-Tei unit tests refuse a module-level database session at connect (conftest), so a unit test can no longer reach a database by accident; test-only. Failure label only, no price, mapping or identity effect. AMBER collector release of the 9 Yuyu-Tei shards only: draft PR, Claude checks it, the owner marks it Ready in a 14:00 to 03:00 MYT slot.",
+  "classification": "AMBER",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "services/yuyutei_collector/yuyutei_collector/browser.py"
+      ],
+      "effects": [
+        "application",
+        "infrastructure"
+      ],
+      "reason": "Yuyu-Tei collector runtime: a DeadlineExceeded raised during page navigation propagates to the caller's watchdog. Collector release of the 9 Yuyu-Tei shards; SNKRDUNK runtime inputs unchanged."
+    },
+    {
+      "files": [
+        "services/yuyutei_collector/tests/conftest.py",
+        "services/yuyutei_collector/tests/test_deadline_during_goto.py",
+        "services/yuyutei_collector/tests/test_unit_test_isolation.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "A deadline during goto reaches the product and homepage watchdogs and is not logged as a navigation error; other navigation errors keep today's handling; unit tests refuse module-level database sessions."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "9 staging Yuyu-Tei collector shards (sequential CI release)"
+      ],
+      "routes": [
+        "No new route. No extra source request."
+      ],
+      "dependencies": [
+        "Based on staging 33465cce (#337 delivered). Delivers only after the #337 version-record follow-up (#344) and any other collector delivery ahead of it in the queue; one delivery at a time."
+      ],
+      "deployment_impact": "Each Yuyu-Tei shard is re-uploaded on the merge commit in its own slot, with automatic rollback to the deployment captured before upload. snkrdunk-collector is not released. Must start 06:00-22:59 UTC; team rule: collector deliveries only 14:00 to 03:00 MYT. No API change, no schema change, no new variable or secret.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 90
+    },
+    "recovery": {
+      "artifact": "33465cce",
+      "procedure": "The rollout captures each shard's live deployment before upload and restores it on failure; recovery_deployment_id rows are the live deployments recorded by the #337 release (CI run 48559288929, 10 Dec 2026). Code: native revert PR with its own mission file, redeploying the shards from the reverted code. No row is written differently, so no data repair is needed.",
+      "trigger": "A shard failing after release, a rise in navigation or watchdog failures in collector logs, or a change in capture results on the post-release due runs.",
+      "backup": "Not applicable: no schema change and no row written by this PR.",
+      "validation": [
+        "services/yuyutei_collector/tests"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "services/yuyutei_collector/yuyutei_collector/browser.py"
+      ],
+      "observation_window": "Delivery verify, including natural Yuyu-Tei collector receipts on the merge commit. Then one Yuyu-Tei due run read back from the run log, and 24 h of Yuyu-Tei logs with no new failure class. Then the version-record follow-up (docs/agent/STAGING_FLEET.json) merges before anything else is armed."
+    }
+  },
+  "deployment_verification": {
+    "yuyu_reader_component": "merge",
+    "collector_services": [
+      {
+        "name": "yuyutei-collector-shard-0",
+        "service_id": "6e39e82e-f73c-4eae-930c-7bf4dc7f2d67",
+        "recovery_deployment_id": "204518c9-caea-4768-82de-d81d10c68b00"
+      },
+      {
+        "name": "yuyutei-collector-shard-1",
+        "service_id": "8912a70e-0bc3-4e2f-89dd-8fab56af5acd",
+        "recovery_deployment_id": "4a3e702a-4bbb-49b9-adf7-afebb8806cd2"
+      },
+      {
+        "name": "yuyutei-collector-shard-2",
+        "service_id": "0169974d-e181-4454-8a0d-65733a76cdb3",
+        "recovery_deployment_id": "1b9a4dec-5d4b-485b-be7e-ff75d0cb9932"
+      },
+      {
+        "name": "yuyutei-collector-shard-3",
+        "service_id": "5150aeb3-108b-40ef-8091-7c796edb299a",
+        "recovery_deployment_id": "07a626b4-f6cf-42f1-853b-dadb6147e74d"
+      },
+      {
+        "name": "yuyutei-collector-shard-4-v2",
+        "service_id": "2f4b87da-369d-4b95-8341-0123e6c1c442",
+        "recovery_deployment_id": "8d227a9e-ff25-4fd5-bb8c-47898ddab670"
+      },
+      {
+        "name": "yuyutei-collector-shard-5",
+        "service_id": "9666f7cb-516b-4bdd-a4dc-10ded8276b2e",
+        "recovery_deployment_id": "83603d6c-8c63-4ab7-9075-61b3fc79b50b"
+      },
+      {
+        "name": "yuyutei-collector-shard-6",
+        "service_id": "54051b0c-359d-47ec-8dcb-32535350c35f",
+        "recovery_deployment_id": "69981023-c864-452d-a9a2-3aac5764e343"
+      },
+      {
+        "name": "yuyutei-collector-shard-7",
+        "service_id": "0eb249e7-ba9f-4d39-bdd4-802c0a23f9f3",
+        "recovery_deployment_id": "2c6002e0-cf08-446c-b2ff-c6e1fde95f59"
+      },
+      {
+        "name": "yuyutei-collector-shard-8",
+        "service_id": "f83b902e-f79c-49f4-a2f6-b13018be1926",
+        "recovery_deployment_id": "080f0352-a7ba-46a7-8237-3bdca1a4aec5"
+      }
+    ]
+  },
+  "diff_sha256": "0ce46f06c6d84c71c99c0b78b40cdf39b4de7fe7b578911cce87e268aa4f7578"
+}

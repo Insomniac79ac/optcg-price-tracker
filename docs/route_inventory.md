@@ -30,13 +30,13 @@ only links a reduced route set now).
 | `/analytics/collection` | Collection analytics: composition, valuation exposure, cost basis, concentration risk, grading exposure | Google sign-in | 200 | Yes (primary nav; linked from `/dashboard`, `/collection`, `/grading`) |
 | `/analytics/wishlist` | Wishlist analytics: budget planning, target hits, priority exposure, acquisition planning | Google sign-in | 200 | Yes (primary nav; linked from `/dashboard`, `/wishlist`, `/analytics/collection`) |
 | `/wishlist` | Wishlist tracker: target prices, CSV import/export, convert-to-collection | Google sign-in | 200 | Yes (primary nav) |
-| `/market/movers` | Public market-movers browsing page (the anonymous-visitor landing page) | No | 200 | Yes (admin dropdown - see note below) |
+| `/analytics` | Public Market page: Market Value basket, release markets, movers and most valuable (the legacy `/analytics/*` leaves are gated or redirected) | No | 200 | Yes ("Market" in the public nav, `components/ui/publicNavigation.ts`) |
+| `/market/movers` | Parked since 2026-08-19: answers a temporary redirect to `/cards?sort=index_desc` and renders no page (`app/market/movers/page.tsx`) | No | 307 | No |
 | `/cards/[id]` | Single card detail: prices, history, signals | No | 200 (404 for an unknown id) | Linked from search/collection/market pages, not the top nav directly |
 
-Note: `/market/movers` lives in the "Admin" dropdown in `AppHeader.tsx` today for historical
-reasons, even though it requires no auth and isn't an admin feature - it's the page anonymous
-visitors get redirected to. Low-priority nav cleanup: consider moving it into `PRIMARY_LINKS`
-instead (see "Navigation audit findings" below).
+Note: `/market/movers` is no longer a page or a nav entry. Signed-out visitors to a gated route
+go to `/sign-in`, never `/market/movers` (`apps/web/src/proxy.ts`). The `GET /market/movers` API
+endpoint in the backend table below still exists.
 
 ## Admin routes (frontend pages)
 
@@ -114,7 +114,7 @@ oversight.
 existing page; `npm run build` succeeds with all pages listed above present in the route manifest).
 Two small gaps, left as-is rather than force-fixed since neither blocks release:
 
-- `/market/movers` sits in the admin dropdown despite being a public page - cosmetic only.
+- `/market/movers` sat in the admin dropdown despite being a public page (resolved: since 2026-08-19 it redirects to `/cards?sort=index_desc` and has no nav entry).
 - Three admin API endpoints have no dedicated frontend page: `GET /admin/env-check`, `GET
   /admin/rate-limit/status`, and `/admin/source-mappings`. All three are reachable via `curl -H
   "X-Admin-Token: $ADMIN_TOKEN"` (see `docs/operations.md`) and are already exercised by
