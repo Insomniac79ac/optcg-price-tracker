@@ -8,7 +8,7 @@ import { resolveCardImageUrl } from "@/lib/cardImage";
 import {
   fetchMarketValueMostValuable, fetchMarketValueMovers, marketDate, marketJpy,
   marketPercentagePoints, marketPercent, marketSignedJpy,
-  type MarketValueMover, type MarketValueMoverOrder, type MarketValuePrint,
+  type MarketValueMostValuable, type MarketValueMover, type MarketValueMoverOrder, type MarketValueMovers, type MarketValuePrint,
 } from "@/lib/marketValue";
 import styles from "./MarketValueDiscovery.module.css";
 
@@ -19,12 +19,18 @@ const MODES: { order: MarketValueMoverOrder; label: string }[] = [
 ];
 
 /** Each section owns its request and retry. Keep settled payloads intact while
- * refreshing, and ignore successes AND failures from abandoned selections. */
-function useRanking<T>(selection: string, request: () => Promise<T>) {
+ * refreshing, and ignore successes AND failures from abandoned selections.
+ * `initial` is a payload the server already read for `selection`: it is shown as
+ * settled with no request on mount, and any other selection or a retry fetches. */
+function useRanking<T>(selection: string, request: () => Promise<T>, initial?: { selection: string; data: T } | null) {
   const [attempt, setAttempt] = useState(0);
   const key = `${selection}:${attempt}`;
-  const [settled, setSettled] = useState<{ key: string; data: T | null; failed: boolean } | null>(null);
+  const [settled, setSettled] = useState<{ key: string; data: T | null; failed: boolean } | null>(
+    initial && initial.selection === selection ? { key, data: initial.data, failed: false } : null,
+  );
+  const settledKey = settled?.key;
   useEffect(() => {
+    if (settledKey === key) return; // already settled for this selection (server-supplied first view)
     let cancelled = false;
     request().then((data) => {
       if (!cancelled) setSettled({ key, data, failed: false });
@@ -32,7 +38,7 @@ function useRanking<T>(selection: string, request: () => Promise<T>) {
       if (!cancelled) setSettled({ key, data: null, failed: true });
     });
     return () => { cancelled = true; };
-  }, [key, request]);
+  }, [key, request, settledKey]);
   const busy = settled?.key !== key;
   return { data: settled?.data ?? null, busy, failed: !busy && settled?.failed === true, retry: () => setAttempt((n) => n + 1) };
 }
@@ -83,10 +89,10 @@ function MoverCard({ item, order }: { item: MarketValueMover; order: MarketValue
   </li>;
 }
 
-export function MarketValueMoversSection({ releaseProductId }: { releaseProductId: number | null }) {
+export function MarketValueMoversSection({ releaseProductId, initial = null }: { releaseProductId: number | null; initial?: MarketValueMovers | null }) {
   const [order, setOrder] = useState<MarketValueMoverOrder>("gainers");
   const request = useCallback(() => fetchMarketValueMovers(releaseProductId, order), [releaseProductId, order]);
-  const { data, busy, failed, retry } = useRanking(`${releaseProductId ?? "overall"}:${order}`, request);
+  const { data, busy, failed, retry } = useRanking(`${releaseProductId ?? "overall"}:${order}`, request, initial && { selection: `${initial.release_product_id ?? "overall"}:${initial.order}`, data: initial });
   // Metrics and dates belong to the settled payload, even when a newer tab is loading.
   const displayOrder = data?.order ?? order;
 
@@ -116,9 +122,9 @@ export function MarketValueMoversSection({ releaseProductId }: { releaseProductI
   </section>;
 }
 
-export function MarketValueMostValuableSection({ releaseProductId, releaseCode }: { releaseProductId: number | null; releaseCode: string | null }) {
+export function MarketValueMostValuableSection({ releaseProductId, releaseCode, initial = null }: { releaseProductId: number | null; releaseCode: string | null; initial?: MarketValueMostValuable | null }) {
   const request = useCallback(() => fetchMarketValueMostValuable(releaseProductId), [releaseProductId]);
-  const { data, busy, failed, retry } = useRanking(`${releaseProductId ?? "overall"}`, request);
+  const { data, busy, failed, retry } = useRanking(`${releaseProductId ?? "overall"}`, request, initial && { selection: `${initial.release_product_id ?? "overall"}`, data: initial });
   const code = releaseProductId === null ? null : releaseCode ?? (data?.release_product_id === releaseProductId ? data.release_code : null);
   const heading = code ? `Most valuable in ${code}` : "Most valuable cards";
   const browseUrl = releaseProductId === null ? "/cards" : `/cards?release_product_id=${releaseProductId}`;

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/AppHeader", () => ({ AppHeader: () => <nav>Atlas navigation</nav> }));
@@ -306,6 +307,71 @@ describe("B2 independent discovery requests", () => {
     await waitFor(() => expect(section.queryByRole("alert")).not.toBeInTheDocument());
     expect(apiGet.mock.calls).toHaveLength(1);
     expect(apiGet.mock.calls[0][0]).toBe(`${BASE}/${endpoint}`);
+  });
+});
+
+describe("server-rendered first view of movers and most valuable", () => {
+  const initialMovers = rankings.gainers as never;
+  const initialMostValuable = rankings.valuable as never;
+
+  it("puts both rankings in the server HTML, with no loading text", () => {
+    const html = renderToString(<MarketPage initialData={fixtures.overall as never} initialMovers={initialMovers} initialMostValuable={initialMostValuable} />);
+    expect(html).toContain('data-testid="movers-settled"');
+    expect(html).toContain(rankings.gainers.movers[0].name);
+    expect(html).toContain(rankings.valuable.items[0].name);
+    expect(html).not.toContain("Loading market movers");
+    expect(html).not.toContain("Loading most valuable cards");
+  });
+
+  it("still shows loading text when the server read failed, and the client loads them", async () => {
+    const html = renderToString(<MarketPage initialData={fixtures.overall as never} initialMovers={null} initialMostValuable={null} />);
+    expect(html).toContain("Loading market movers");
+    expect(html).toContain("Loading most valuable cards");
+    render(<MarketPage initialData={fixtures.overall as never} initialMovers={null} initialMostValuable={null} />);
+    await waitFor(() => expect(screen.getByTestId("valuable-settled")).toHaveAttribute("aria-busy", "false"));
+    expect(apiGet.mock.calls.map(([path]) => path)).toEqual(expect.arrayContaining([`${BASE}/movers`, `${BASE}/most-valuable`]));
+  });
+
+  it("makes no ranking request on mount when the server supplied them", async () => {
+    render(<MarketPage initialData={fixtures.overall as never} initialMovers={initialMovers} initialMostValuable={initialMostValuable} />);
+    await waitFor(() => expect(screen.getByTestId("market-settled")).toHaveAttribute("aria-busy", "false"));
+    expect(screen.getByTestId("movers-settled")).toHaveAttribute("aria-busy", "false");
+    expect(screen.getByTestId("valuable-settled")).toHaveAttribute("aria-busy", "false");
+    const paths = apiGet.mock.calls.map(([path]) => path);
+    expect(paths).not.toContain(`${BASE}/movers`);
+    expect(paths).not.toContain(`${BASE}/most-valuable`);
+  });
+
+  it("keeps client behaviour for later interactions: tabs and scope changes still fetch", async () => {
+    render(<MarketPage initialData={fixtures.overall as never} initialMovers={initialMovers} initialMostValuable={initialMostValuable} />);
+    await waitFor(() => expect(screen.getByTestId("market-settled")).toHaveAttribute("aria-busy", "false"));
+    apiGet.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Losers" }));
+    await waitFor(() => expect(screen.getByTestId("movers-settled")).toHaveAttribute("aria-busy", "false"));
+    expect(apiGet.mock.calls).toEqual([[`${BASE}/movers`, { params: { release_product_id: null, order: "losers", limit: 5 } }]]);
+    apiGet.mockClear();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "186" } });
+    await waitFor(() => expect(screen.getByTestId("valuable-settled")).toHaveAttribute("aria-busy", "false"));
+    await waitFor(() => expect(screen.getByTestId("movers-settled")).toHaveAttribute("aria-busy", "false"));
+    expect(apiGet.mock.calls.map(([path]) => path).sort()).toEqual([BASE, `${BASE}/most-valuable`, `${BASE}/movers`]);
+  });
+
+  it("ignores a server payload for another scope or order and fetches instead", async () => {
+    window.history.replaceState(null, "", "/analytics?release_product_id=186");
+    render(<MarketPage initialData={fixtures.sparse as never} initialMovers={initialMovers} initialMostValuable={initialMostValuable} />);
+    await waitFor(() => expect(screen.getByTestId("valuable-settled")).toHaveAttribute("aria-busy", "false"));
+    const paths = apiGet.mock.calls.map(([path]) => path);
+    expect(paths).toEqual(expect.arrayContaining([`${BASE}/movers`, `${BASE}/most-valuable`]));
+  });
+
+  it("retry after a failure still fetches", async () => {
+    apiGet.mockImplementation((path, options) => path === `${BASE}/movers` ? Promise.reject(new Error("failed")) : stub(path, options));
+    render(<MarketPage initialData={fixtures.overall as never} initialMovers={null} initialMostValuable={initialMostValuable} />);
+    const section = within(await screen.findByTestId("market-value-movers"));
+    await waitFor(() => expect(section.getByRole("alert")).toBeInTheDocument());
+    apiGet.mockImplementation(stub);
+    fireEvent.click(section.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(section.queryByRole("alert")).not.toBeInTheDocument());
   });
 });
 
