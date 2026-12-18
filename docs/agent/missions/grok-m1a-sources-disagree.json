@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "mission": "M1a: the print page withholds its headline price when the cheapest and dearest admissible source values are more than 1.5x apart, and points to the source prices and source range below it. The API adds one derived boolean, sources_disagree, to the print market index, computed from source_price_range only (2 x high > 3 x low). index_value_jpy, confidence, the snapshot writer, INDEX_VERSION, Market Value, the Card Pirate Index, tiles, lists and the archived analytics headline are unchanged. No migration, no collector or worker file, no workflow, no row written.",
+  "target": "staging",
+  "classification": "RED",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": true,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "owner_approvals": {
+    "pricing_methodology": "https://github.com/Insomniac79ac/content-pipeline/blob/43c88e6e0b03204e5e50c8e136a2d1ee73883365/ops/decisions.md#L534"
+  },
+  "impacts": [
+    {
+      "files": [
+        "services/api/app/schemas.py"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "range_sources_disagree(source_price_range) and a computed field sources_disagree on PrintMarketIndexOut: true when high_jpy x 2 > low_jpy x 3, false when there is no range. Additive response field on GET /prints/{id}/market-index and every payload that embeds PrintMarketIndexOut; no stored value, no index value and no confidence value changes."
+    },
+    {
+      "files": [
+        "apps/web/src/lib/prints.ts",
+        "apps/web/src/app/prints/[id]/PrintClient.tsx"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "PrintMarketIndex gains optional sources_disagree. The print page's Current Market Value row shows 'Sources disagree' and no figure when the flag is true; false, absent or null render the existing MarketIndexValue. The browser computes no threshold and reads no confidence."
+    },
+    {
+      "files": [
+        "services/api/tests/test_sources_disagree.py",
+        "apps/web/src/app/prints/[id]/page.test.tsx"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "API: 12,800 to 19,999 true, exactly 1.5x false, just over true, equal endpoints false, no range false, three sources by full range, serialisation and response schema. Web: headline withheld with every source price and the source range kept; headline kept for false, absent and null. Mutation checks: >= instead of > fails the API test; removing the withheld branch fails the web test."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "staging API response shape (additive field)",
+        "staging web print page"
+      ],
+      "routes": [
+        "GET /prints/{id}/market-index",
+        "GET /prints/{id}",
+        "/prints/[id]"
+      ],
+      "dependencies": [
+        "staging 3b77391f (#347)"
+      ],
+      "deployment_impact": "API and web redeploy on merge; no collector, worker or migration. changed_runtime_inputs snkrdunk [] and yuyutei [] (import graph).",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 0
+    },
+    "recovery": {
+      "artifact": "3b77391fa5442e59dd8a68e380f89e7969d84ccc",
+      "procedure": "Revert PR with its own mission file. The API field is additive and the web treats an absent field as no disagreement, so either side can revert alone.",
+      "trigger": "Baseline window: the first 24 hours after merge. Rollback when any of these labels is observed: headline_withheld_without_range (a print page withholds its figure while source_price_range is null or within 1.5x), headline_shown_over_threshold (a figure shows while the range is over 1.5x), index_value_changed (index_value_jpy or confidence differs from the pre-merge value for the same inputs), web_smoke_failed (signed-out smoke fails on /prints/5661).",
+      "backup": "Not applicable: no persistent state changes.",
+      "validation": [
+        "services/api/tests/test_sources_disagree.py",
+        "apps/web/src/app/prints/[id]/page.test.tsx",
+        "apps/web/src/lib/marketIndexConfidence.test.ts"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "services/api/app/schemas.py",
+        "apps/web/src/app/prints/[id]/PrintClient.tsx"
+      ],
+      "observation_window": "Verify staging merge after the owner's hand merge; then, the same day on staging, GET /prints/{id}/market-index carries sources_disagree, and one print page with a source range over 1.5x shows no headline figure while one within 1.5x still shows it."
+    }
+  },
+  "diff_sha256": "1c85e7ffefcbec1d355cacc3d429cc0891177e69d01013bedd853670cda372a1"
+}

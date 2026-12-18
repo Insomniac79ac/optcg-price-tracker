@@ -22,6 +22,12 @@ API = "https://optcg-price-tracker-staging.up.railway.app"
 RUNTIME_SHA_WAIT_SECONDS = 600
 
 
+# Reviewed bounds for active verified prints (canonical_variants). 4000 to 5000 since
+# 2026-10-04; raised to 6000 on 2026-12-15 after the ST-37 and ST-38 imports took the
+# count past 5000 (owner "verify range go A").
+CATALOGUE_RANGE = (4000, 6000)
+
+
 def require(condition, message):
     if not condition:
         raise state.VerificationError(message)
@@ -139,7 +145,10 @@ def validate_state(evidence, expected, api_sha, revision):
     require(api["git_sha"] == api_sha and api["status"] == "SUCCESS", "Unexpected API deployment")
     db = evidence["database"]
     require([r["version_num"] for r in db["revision"]] == [revision], "Migration revision differs")
-    require(4000 <= db["coverage"][0]["canonical_variants"] <= 5000, "Catalogue count outside reviewed range")
+    variants = db["coverage"][0]["canonical_variants"]
+    require(CATALOGUE_RANGE[0] <= variants <= CATALOGUE_RANGE[1],
+            f"Catalogue count outside reviewed range: canonical_variants {variants}, "
+            f"reviewed {CATALOGUE_RANGE[0]} to {CATALOGUE_RANGE[1]}")
     require(db["duplicate_active_exact_print_source_groups"] == 0, "Duplicate active exact-print/source mappings")
     require(all(r["intentional_gap_rows"] == 0 for r in db["market_value"]), "Immutable Market Value gap filled")
 

@@ -68,7 +68,7 @@ class Refusals(unittest.TestCase):
 
     def test_only_the_allowlisted_pair(self):
         self.assertEqual(am.ALLOWED, {REV: PARENT, "cb7419af37e9": REV, "7d2f9b4e1a63": "cb7419af37e9", "e216c1c45131": "7d2f9b4e1a63",
-                          "b7c3e5a91d42": "e216c1c45131"})
+                          "b7c3e5a91d42": "e216c1c45131", "fb757d444b30": "b7c3e5a91d42"})
         am.check_pair(REV, PARENT)
         for revision, parent, why in ((PARENT, "", "not allowlisted"), ("", PARENT, "not allowlisted"),
                                       ("001d92ba8eba", PARENT, "not allowlisted"),
@@ -86,6 +86,22 @@ class Refusals(unittest.TestCase):
         self.assertIn("expected exactly 1", sql)
         existing, new = am.locks(sql)
         self.assertEqual(existing, {"alembic_version": ["ROW EXCLUSIVE"], "canonical_cards": ["ROW EXCLUSIVE"]})
+        self.assertEqual(new, [])
+        self.assertEqual(am.lock_budget(existing)["access_exclusive_until_commit"], [])
+
+    def test_st37_st38_release_date_plan_updates_only_undated_release_products(self):
+        script = am.script_directory()
+        am.check_pair("fb757d444b30", "b7c3e5a91d42")
+        sql, sha = am.sql_plan(script, "fb757d444b30", "b7c3e5a91d42")
+        self.assertEqual(am.sql_plan(script, "fb757d444b30", "b7c3e5a91d42")[1], sha)
+        self.assertEqual(sql.count("UPDATE release_products SET released_on='2026-12-19'"), 2)
+        self.assertIn("official_code = 'ST-37'", sql)
+        self.assertIn("official_code = 'ST-38'", sql)
+        self.assertEqual(sql.count("released_on IS NULL"), 2)
+        self.assertNotIn("INSERT INTO release_products", sql)
+        self.assertNotIn("DELETE", sql)
+        existing, new = am.locks(sql)
+        self.assertEqual(existing, {"alembic_version": ["ROW EXCLUSIVE"], "release_products": ["ROW EXCLUSIVE"]})
         self.assertEqual(new, [])
         self.assertEqual(am.lock_budget(existing)["access_exclusive_until_commit"], [])
 

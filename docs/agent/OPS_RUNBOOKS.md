@@ -275,6 +275,8 @@ catalogue-gap request (owner 2026-10-26).
    Coded set scopes: `eb-05` (550205) and `op-18` (550118, Mission 5 #274; series id from
    `official-series-index` run 43379261767, 119 Bandai entries on 2026-11-13; the import leaves
    the release date unset, it is set by its own data migration).
+   Start deck scopes `st-37` (550037) and `st-38` (550038): series ids read from Bandai's card list
+   picker on 2026-12-14, 17 cards each; the import leaves the release date unset here too.
    `exclude_entry_ids` (entry id and reason) leaves named entries out: they get no image and are
    filtered at the planner's input, after the importer measured sibling counts over the whole
    snapshot, so every other entry plans as before. The summary prints each excluded entry by id

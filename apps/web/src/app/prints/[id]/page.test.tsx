@@ -517,6 +517,54 @@ describe("print detail page", () => {
     expect(within(live).queryByText(/Retail price|Current listing/)).toBeNull();
   });
 
+  it("withholds the headline when the backend says the sources disagree (M1a)", async () => {
+    // Shaped on print 5686: two sources 12,800 and 19,999 apart, a 16,400
+    // midpoint that neither reported. The flag comes from the API.
+    fetchPrint.mockResolvedValue(
+      makeDetail({
+        market_index: {
+          index_value_jpy: 16400,
+          source_price_range: { low_jpy: 12800, high_jpy: 19999 },
+          sources_disagree: true,
+          source_values: [
+            sourceValue({ source: "yuyutei", value_jpy: 12800 }),
+            sourceValue({ source: "snkrdunk", value_jpy: 19999 }),
+          ],
+        } as PrintMarketIndex,
+      }),
+    );
+    render(<PrintDetailPage />);
+    await screen.findByRole("heading", { name: "Roronoa Zoro", level: 1 });
+
+    const live = screen.getByTestId("live-market");
+    expect(within(live).getByTestId("headline-withheld")).toBeTruthy();
+    expect(within(live).getByText("Sources disagree")).toBeTruthy();
+    // No middle value anywhere in the live section; every real price stays.
+    expect(live.textContent).not.toContain("￥16,400");
+    expect(live.textContent).toContain("￥12,800");
+    expect(live.textContent).toContain("￥19,999");
+    expect(within(live).getByText(/Source range/).textContent).toContain("￥12,800 – ￥19,999");
+  });
+
+  it("keeps the headline when the sources agree or the API predates the flag", async () => {
+    for (const flag of [false, undefined, null]) {
+      fetchPrint.mockResolvedValue(
+        makeDetail({
+          market_index: {
+            source_price_range: { low_jpy: 24000, high_jpy: 29800 },
+            sources_disagree: flag,
+          } as PrintMarketIndex,
+        }),
+      );
+      const { unmount } = render(<PrintDetailPage />);
+      await screen.findByRole("heading", { name: "Roronoa Zoro", level: 1 });
+      const live = screen.getByTestId("live-market");
+      expect(within(live).queryByTestId("headline-withheld")).toBeNull();
+      expect(live.textContent).toContain("￥26,900");
+      unmount();
+    }
+  });
+
   it("names what each source price actually is, never reinterpreting one for another", async () => {
     fetchPrint.mockResolvedValue(makeDetail());
     render(<PrintDetailPage />);
