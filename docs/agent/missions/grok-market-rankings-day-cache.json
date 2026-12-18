@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "mission": "Cache the Market movers and most valuable rankings in the API's existing Redis cache. The key carries the scope, the order, the latest persisted as_of and the page, so the first request after the daily pipeline publishes a new date computes a new entry; the entry lifetime is one hour. Errors and unknown releases are never cached, and a cache backend failure returns the live answer. No change to the response shape, the ranking rules or the stored data.",
+  "classification": "GREEN",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "services/api/app/services/market_value_rankings.py"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "The two public ranking functions read the API cache first, keyed per scope, order, latest persisted as_of, limit and offset, and store the serialised result for 3600 s. The computation itself is unchanged and runs once per key. Nothing new is written to the database."
+    },
+    {
+      "files": [
+        "services/api/tests/test_market_value_rankings_cache.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Covers a second read served from cache with an identical body, separate entries per scope, order and page, a new persisted date using a different key, the entry lifetime, errors and unknown releases not cached, and an uncached answer when the cache backend is off."
+    },
+    {
+      "files": [
+        "docs/operations.md"
+      ],
+      "effects": [
+        "documentation"
+      ],
+      "reason": "Cache operations table lists the two ranking endpoints and their key and lifetime."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "Railway staging API (native Git deploy)",
+        "Staging Redis (new key family occache:...:market_value/, expires after 3600 s)"
+      ],
+      "routes": [
+        "GET /analytics/market-value/movers",
+        "GET /analytics/market-value/most-valuable"
+      ],
+      "dependencies": [
+        "staging at 35b1fa8d or later"
+      ],
+      "deployment_impact": "Only the API rebuilds through its GitHub watch. No collector runtime input change (changed_runtime_inputs is empty for snkrdunk and yuyutei), no schema change, no website change.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 40
+    },
+    "recovery": {
+      "artifact": "35b1fa8d7d6b2705dcb9f57ed4956fece451cb77",
+      "procedure": "Native revert PR of this merge with its own docs/agent/missions/<name>.json. The cache keys expire on their own within one hour, or an admin cache clear removes them.",
+      "trigger": "A ranking endpoint returns a different body than the same request returned before the change, or a stale date after a new daily publish.",
+      "backup": "Not applicable: no schema or row change.",
+      "validation": [
+        "services/api/tests/test_market_value_rankings_cache.py",
+        "services/api/tests/test_market_value_rankings_api.py",
+        "services/api/tests/test_market_value_rankings.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "services/api/app/services/market_value_rankings.py"
+      ],
+      "observation_window": "Two requests to each ranking endpoint after delivery return the same body and the second is faster; the first request after the next 04:00 MYT publish shows the new as_of."
+    }
+  },
+  "diff_sha256": "3094bb440cc79f0dde289f1d473dbaf77233aa28e18ff4720cb414b04b28cec7"
+}

@@ -919,6 +919,7 @@ every load.
 | `GET /analytics/collection` (key includes `valuation_mode`/`include_sold`) | `CACHE_COLLECTION_TTL_SECONDS` |
 | `GET /wishlist/summary` | `CACHE_COLLECTION_TTL_SECONDS` |
 | `GET /grading/summary` | `CACHE_COLLECTION_TTL_SECONDS` |
+| `GET /analytics/market-value/movers` and `/most-valuable` (key includes scope, order, the latest persisted `as_of`, limit and offset) | `RANKINGS_CACHE_TTL_SECONDS` in `market_value_rankings.py` (3600 s, not an env var) |
 
 Every cached response carries `X-Cache: HIT` or `MISS`, and `X-Cache-TTL` (the TTL in seconds
 used for that entry); `X-Cache-Key` is added too, but only in a development environment - it's

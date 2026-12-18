@@ -4,6 +4,14 @@ Only the selected two snapshot dates (movers), or one persisted as_of date
 (Most Valuable), are read. No replay, writer, current resolver or source I/O.
 Catalogue labels are current; each day's basket is the membership frozen with
 its published point (owner plan A, 2026-10-28), never today's catalogue. Archive prices and persisted aggregate facts remain authoritative.
+
+The two public entry points cache their serialised result in the API cache
+(app.services.cache), keyed per scope, order, persisted as_of and page. The
+persisted points are immutable and the key carries the latest as_of, so the
+first request after the daily pipeline commits a new date computes and stores
+a new entry; the TTL (RANKINGS_CACHE_TTL_SECONDS) only bounds label
+drift within one date. Errors and 404s are never cached, and a cache backend
+failure just means an uncached response.
 """
 
 from datetime import date, datetime, timezone
@@ -32,6 +40,7 @@ from app.models.market_value_membership import (
 )
 from app.models.market_value_point import MarketValuePoint
 from app.models.release_product import ReleaseProduct
+from app.services.cache import get_or_set_cache
 from app.services.display_image import get_display_images_for_prints
 from app.services.market_index_change import eligible_contributor_set
 from app.services.market_value import (
@@ -54,6 +63,10 @@ from app.services.market_value_read import (
     _latest_date,
     _scope,
 )
+
+# Entries are keyed by the latest persisted as_of, so this only bounds how long
+# an entry for the same date can be served (label changes, a re-seeded date).
+RANKINGS_CACHE_TTL_SECONDS = 3600
 
 
 class MarketValueIntegrityError(RuntimeError):
@@ -318,6 +331,17 @@ def _identities(db: Session, ids: list[int], catalogue):
     return result
 
 
+def _ranking_cache_key(
+    kind: str, release_product_id: int | None, as_of: date, *parts: object
+) -> str:
+    """Per (scope, order, as_of) key. A new persisted as_of is a new key, so a
+    new day's pipeline is served on the first request after it commits; the
+    TTL only bounds how long a same-as_of entry can outlive a label change."""
+    scope = "overall" if release_product_id is None else f"release-{release_product_id}"
+    suffix = ":".join(str(p) for p in parts)
+    return f"market_value/{kind}:{scope}:{as_of.isoformat()}:{suffix}"
+
+
 def get_market_value_movers(
     db: Session,
     *,
@@ -325,8 +349,36 @@ def get_market_value_movers(
     order: MarketValueMoverOrder = "gainers",
     limit: int = 10,
 ) -> MarketValueMoversOut:
+    """Cached per (scope, order, as_of, limit). Errors are never cached."""
     with db.no_autoflush:
-        latest, identity = _selected_scope(db, release_product_id)
+        selected = _selected_scope(db, release_product_id)
+    key = _ranking_cache_key(
+        "movers", release_product_id, selected[0].point_date, order, limit
+    )
+    value, _hit = get_or_set_cache(
+        key,
+        RANKINGS_CACHE_TTL_SECONDS,
+        lambda: _compute_market_value_movers(
+            db,
+            selected,
+            release_product_id=release_product_id,
+            order=order,
+            limit=limit,
+        ).model_dump(mode="json"),
+    )
+    return MarketValueMoversOut.model_validate(value)
+
+
+def _compute_market_value_movers(
+    db: Session,
+    selected,
+    *,
+    release_product_id: int | None = None,
+    order: MarketValueMoverOrder = "gainers",
+    limit: int = 10,
+) -> MarketValueMoversOut:
+    with db.no_autoflush:
+        latest, identity = selected
         point = db.scalar(
             select(MarketValuePoint)
             .where(
@@ -473,8 +525,31 @@ def get_market_value_most_valuable(
     limit: int = 10,
     offset: int = 0,
 ) -> MarketValueMostValuableOut:
+    """Cached per (scope, as_of, limit, offset). Errors are never cached."""
     with db.no_autoflush:
-        point, identity = _selected_scope(db, release_product_id)
+        selected = _selected_scope(db, release_product_id)
+    key = _ranking_cache_key(
+        "most-valuable", release_product_id, selected[0].point_date, limit, offset
+    )
+    value, _hit = get_or_set_cache(
+        key,
+        RANKINGS_CACHE_TTL_SECONDS,
+        lambda: _compute_market_value_most_valuable(
+            db, selected, limit=limit, offset=offset
+        ).model_dump(mode="json"),
+    )
+    return MarketValueMostValuableOut.model_validate(value)
+
+
+def _compute_market_value_most_valuable(
+    db: Session,
+    selected,
+    *,
+    limit: int = 10,
+    offset: int = 0,
+) -> MarketValueMostValuableOut:
+    with db.no_autoflush:
+        point, identity = selected
         catalogue = _catalogue(db, point)
         rows = [
             r
