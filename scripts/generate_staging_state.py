@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import staging_db_read_check as guard
@@ -104,6 +104,49 @@ def refresh_failure_class(token):
     if isinstance(token, str) and any(p.fullmatch(token) for p in REFRESH_FAILURE_TOKENS):
         return token
     return "other"
+
+
+# SNKRDUNK page-shape signal (report only). When the product page changes shape, every price
+# read ends condition_prices:not_seen and nothing is captured, which the status rules can only
+# show as generic transient/backoff reasons. The reason below names that pattern; it never
+# changes a status or an action and is added only to a source that is already not HEALTHY.
+PAGE_SHAPE_REASON = "page_shape_suspected"
+PAGE_SHAPE_FAILURE_CLASS = "condition_prices:not_seen"
+PAGE_SHAPE_MIN_ITEMS = 10
+PAGE_SHAPE_WINDOW = timedelta(hours=2)
+
+
+def _instant(value):
+    """A timezone-aware datetime from a datetime or an ISO-8601 string; None otherwise."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if not isinstance(value, datetime) or value.tzinfo is None:
+        return None
+    return value
+
+
+def page_shape_suspected(failure_classes, outcomes, verified_at):
+    """True when, in the 24 h failure counts, at least PAGE_SHAPE_MIN_ITEMS refresh items ended
+    condition_prices:not_seen, the latest of them is within PAGE_SHAPE_WINDOW of verified_at, and
+    no refresh was captured later than PAGE_SHAPE_WINDOW before that latest not_seen. Counts and
+    times only; a false or missing value never fires it."""
+    not_seen = (failure_classes or {}).get(PAGE_SHAPE_FAILURE_CLASS) or {}
+    if (not_seen.get("items") or 0) < PAGE_SHAPE_MIN_ITEMS:
+        return False
+    latest_not_seen = _instant(not_seen.get("latest"))
+    now = _instant(verified_at)
+    if latest_not_seen is None or now is None or now - latest_not_seen > PAGE_SHAPE_WINDOW:
+        return False
+    captured = [
+        _instant(row.get("latest"))
+        for row in outcomes or []
+        if isinstance(row, dict) and row.get("kind") == "refresh" and row.get("outcome") == "captured"
+    ]
+    captured = [c for c in captured if c is not None]
+    return not captured or max(captured) < latest_not_seen - PAGE_SHAPE_WINDOW
 
 
 def db_failure_class(error):
@@ -777,6 +820,17 @@ def build_state(evidence):
         db["as_of"][0]["at"],
         db.get("quarantined_work"),
     )
+    snkr_section = operational.get("snkrdunk")
+    if (
+        isinstance(snkr_section, dict)
+        and snkr_section.get("status") not in (None, "HEALTHY")
+        and page_shape_suspected(
+            failures("snkrdunk", "snkrdunk")["failure_classes_24h"],
+            attempts("snkrdunk", "refresh")["outcomes"],
+            db["as_of"][0]["at"],
+        )
+    ):
+        snkr_section["reasons"] = sorted(set(snkr_section["reasons"]) | {PAGE_SHAPE_REASON})
     integrity_reasons = []
     if db["duplicate_active_exact_print_source_groups"]:
         integrity_reasons.append("duplicate_active_exact_mapping")

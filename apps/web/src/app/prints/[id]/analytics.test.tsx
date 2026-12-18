@@ -737,6 +737,36 @@ describe("the archived headline", () => {
     expect(band.textContent).not.toMatch(/￥0\b/);
   });
 
+  it("withholds the archived headline when the server says the sources disagree", async () => {
+    fetchPrintAnalytics.mockResolvedValue(
+      analytics({
+        headline: headline({
+          current_value_jpy: null,
+          current_as_of: null,
+          starting_value_jpy: null,
+          starting_as_of: null,
+          high_value_jpy: null,
+          high_as_of: null,
+          low_value_jpy: null,
+          low_as_of: null,
+          change: null,
+          change_unavailable_reason: "sources_disagree",
+          sources_disagree: true,
+        }),
+      }),
+    );
+    render(<PrintDetailPage />);
+    await screen.findByRole("heading", { name: "Roronoa Zoro", level: 1 });
+
+    const band = await screen.findByTestId("print-analytics-headline");
+    const withheld = await within(band).findByTestId("print-analytics-withheld");
+    expect(withheld).toHaveTextContent("Sources disagree");
+    expect(within(band).queryByTestId("print-analytics-current")).toBeNull();
+    expect(within(band).queryByTestId("print-analytics-stats")).toBeNull();
+    expect(within(band).queryByText("Index unavailable")).toBeNull();
+    expect(band.textContent).not.toMatch(/￥\d/);
+  });
+
   it("still renders an inert control when even `all` is unavailable", async () => {
     fetchPrintAnalytics.mockResolvedValue(
       analytics({

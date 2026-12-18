@@ -42,7 +42,7 @@ from urllib.parse import urljoin, urlparse
 
 from playwright.sync_api import sync_playwright
 
-from yuyutei_collector.browser import deadline, log_event
+from yuyutei_collector.browser import deadline, log_event, log_text, normalize_capture_text
 from yuyutei_collector.config import settings
 from yuyutei_collector.discover import CARD_CODE_RE
 
@@ -99,6 +99,27 @@ def _pagination_links(page, base_url: str) -> list[str]:
     return out
 
 
+UNENCODABLE_LISTING_TEXT = "unencodable_listing_text"
+
+
+def _encodable(value) -> bool:
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            return False
+        return True
+    if isinstance(value, (list, tuple)):
+        return all(_encodable(item) for item in value)
+    return True
+
+
+def _encodable_rows(rows) -> tuple[list, int]:
+    """(rows whose every text field encodes as UTF-8, count of the rows dropped)."""
+    kept = [row for row in rows if all(_encodable(v) for v in row.values())]
+    return kept, len(rows) - len(kept)
+
+
 def _scrape_listing(
     page, url: str, timeout_s: int, *, evidence_sink=None
 ) -> dict[str, Any]:
@@ -108,7 +129,9 @@ def _scrape_listing(
         page.wait_for_timeout(1_500)
 
     status = response.status if response else None
-    html = page.content()
+    html, html_normalized = normalize_capture_text(page.content())
+    if html_normalized is not None:
+        log_event("listing_text_normalized", url=url, text_normalized=html_normalized)
     if evidence_sink is not None:
         evidence_sink(url, {"http_status": status, "html": html})
     if status in _DENIAL_STATUSES:
@@ -159,11 +182,18 @@ def _scrape_listing(
     )
     from yuyutei_collector.discovery_scope import advertised_discovery_scopes
 
+    rows, unencodable = _encodable_rows(rows)
+    if unencodable:
+        # Count only, never the row text: these strings feed identity matching, so a
+        # row that cannot be encoded is dropped (fail closed), not cleaned or guessed.
+        log_event("listing_rows_dropped", url=url, reason=UNENCODABLE_LISTING_TEXT, count=unencodable)
+
     return {
         "url": url,
         "http_status": status,
         "html_bytes": len(html.encode("utf-8")),
         "anchors": rows,
+        "unencodable_listing_rows": unencodable,
         "pagination_links": _pagination_links(page, url),
         "advertised_scopes": advertised_discovery_scopes(html, url),
     }
@@ -304,7 +334,7 @@ def run_probe(
                 except SourceDenied as exc:
                     # Stop everything. Not this slug only, and never a retry:
                     # the source declined and the probe's answer is to leave.
-                    report["stopped_reason"] = f"source_denied: {exc}"
+                    report["stopped_reason"] = log_text(f"source_denied: {exc}")
                     break
                 total += result["products_discovered"]
                 report["sets"].append(result)

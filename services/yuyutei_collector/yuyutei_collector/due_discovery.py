@@ -16,6 +16,7 @@ from sqlalchemy import select
 from app.models import FreshnessWork
 from app.services.freshness_integration import CaptureResult, AdmissionStopped
 from yuyutei_collector.browser import (
+    log_text,
     HOMEPAGE_URL,
     HOMEPAGE_EXPECTED_MARKERS,
     classify_capture,
@@ -223,7 +224,7 @@ def run_discovery(session, claim, *, freshness):
         freshness.result = CaptureResult(
             "transient_failure",
             raw_snapshot_id=last_snapshot,
-            failure=f"discovery:{type(exc).__name__}:{exc}"[:500],
+            failure=log_text(f"discovery:{type(exc).__name__}:{exc}", 500),
         )
         return SimpleNamespace(
             source_denied=False, stage="operational_error", reasons=[]

@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "mission": "Read-only diagnostic m1-disputed-prints (#350): for the newest market_index_snapshots day, one row per source_count with the number of prints, and how many have a stored source price range over 1.5x and over 2x. For 2 sources the range is the pair; for 3 or more it is min to max, so those columns are an upper bound kept apart from the pair columns. Archive day (first snapshot of each UTC day), not live values. One SELECT over one table, a fixture test with exact counts. No schema change, no row written, no source request, no collector upload, no workflow edit (the diagnostic input is a typed name).",
+  "target": "staging",
+  "classification": "GREEN",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "scripts/diagnostics/m1-disputed-prints.sql"
+      ],
+      "effects": [
+        "state_observation"
+      ],
+      "reason": "New read-only diagnostic file with one SELECT over market_index_snapshots (scalar max subquery, no join, provenance not read). Grouped integer counts only. Reads no user, account, session or token table."
+    },
+    {
+      "files": [
+        "scripts/tests/test_ops_m1_disputed_prints.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Lint and one-table test, plus a Postgres fixture test (rolled back) with exact expected counts per source_count, including the exactly 1.5x boundary and an older day that must not be counted."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "ops-readonly db-diagnostic"
+      ],
+      "routes": [
+        "Read-only staging Postgres session (default_transaction_read_only=on)"
+      ],
+      "dependencies": [
+        "staging at 7c67877382c2 (#340 merge)"
+      ],
+      "deployment_impact": "None: a new read-only report. No collector upload and no schema change.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 2
+    },
+    "recovery": {
+      "artifact": "7c67877382c2343923973c23b69447d385cfc7e9",
+      "procedure": "Native revert PR with its own mission file.",
+      "trigger": "The first ops-readonly db-diagnostic m1-disputed-prints run after merge (the baseline window is that one run) has status other than ok, or its summary lacks the m1_disputed_prints section with the six columns source_count, prints, pair_over_1_5x, pair_over_2x, range_over_1_5x_3plus_upper_bound, range_over_2x_3plus_upper_bound.",
+      "backup": "Not applicable: no schema change and no row written.",
+      "validation": [
+        "scripts/tests/test_ops_m1_disputed_prints.py",
+        "scripts/tests/test_ops_runbooks.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "scripts/diagnostics/m1-disputed-prints.sql"
+      ],
+      "observation_window": "The first ops-readonly db-diagnostic m1-disputed-prints run after merge, dispatched at most once and only on the owner's go."
+    }
+  },
+  "diff_sha256": "6452c32a2e94c8e019d1630dd3b374d4088fe126e7715acec0accec9b98b0e81"
+}

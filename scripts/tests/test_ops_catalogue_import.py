@@ -127,6 +127,18 @@ class Scope(unittest.TestCase):
         self.assertFalse(scope.get("uncoded_series"))
         self.assertFalse(scope.get("report_only"))
 
+    def test_committed_st37_and_st38_scopes_are_exactly_their_series(self):
+        # The ids are the ones Bandai's card list picker shows (read 2026-12-14): one coded series
+        # each, no uncoded product or series, never report_only, so an import cannot widen.
+        scopes = ci.load_scopes()
+        for name, series in (("st-37", "550037"), ("st-38", "550038")):
+            scope = ci.resolve_scope(name, scopes)
+            self.assertEqual(scope["series"], [series])
+            self.assertFalse(scope.get("uncoded_products"))
+            self.assertFalse(scope.get("uncoded_series"))
+            self.assertFalse(scope.get("report_only"))
+            self.assertEqual(sorted(ci.excluded_ids(scope)), [])
+
     def test_committed_op18_scope_excludes_nothing_after_option_d(self):
         # Owner t642u (2026-11-24, option A) left OP18-064_p1 and OP18-084_p2 out until option D;
         # owner t648u: after D merges, a PR removes the exclusions so the next op-18 run plans them

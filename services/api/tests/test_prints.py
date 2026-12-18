@@ -854,7 +854,10 @@ def test_a_constrained_floor_does_not_alter_a_sibling_index(
     assert parallel_body["source_count"] == 1
     assert parallel_body["coverage_status"] == "limited"
 
-    assert base_body["index_value_jpy"] == 810
+    # The computed index is the 810 midpoint of 120 and 1500, but the sources
+    # are more than 1.5x apart, so the API withholds it (owner, 13 Dec 2026).
+    assert base_body["index_value_jpy"] is None
+    assert base_body["sources_disagree"] is True
     assert base_body["source_count"] == 2
     assert base_body["coverage_status"] == "full"
 
@@ -914,7 +917,10 @@ def test_version_metadata_did_not_move_any_print_pricing_value(
     assert parallel["snkrdunk"]["constraint"] == "platform_floor"
     assert parallel["snkrdunk"]["eligible"] is False
 
-    assert base_body["index_value_jpy"] == 810
+    # The computed index is the 810 midpoint of 120 and 1500, but the sources
+    # are more than 1.5x apart, so the API withholds it (owner, 13 Dec 2026).
+    assert base_body["index_value_jpy"] is None
+    assert base_body["sources_disagree"] is True
     assert base_body["source_count"] == 2
     assert base_body["coverage_status"] == "full"
     # Source SEMANTICS still say nothing about this floor - unconstrained and
@@ -998,10 +1004,9 @@ def test_a_constrained_sibling_floor_produces_no_range(client, sanji_constrained
     # to show how far apart the two agreeing-to-disagree sources are.
     assert base_body["source_count"] == 2
     assert base_body["source_price_range"] == {"low_jpy": 120, "high_jpy": 1500}
-    # ...and the index still sits inside its own range.
-    assert (base_body["source_price_range"]["low_jpy"]
-            <= base_body["index_value_jpy"]
-            <= base_body["source_price_range"]["high_jpy"])
+    # ...and a range over 1.5x withholds the figure in the response.
+    assert base_body["sources_disagree"] is True
+    assert base_body["index_value_jpy"] is None
 
 
 def test_print_catalogue_items_carry_the_range_field(client, sanji_two_source):

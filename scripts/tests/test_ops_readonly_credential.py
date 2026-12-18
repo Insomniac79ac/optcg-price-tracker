@@ -35,11 +35,16 @@ class SelectionTests(unittest.TestCase):
         for name in (db.READONLY_USER_ENV, db.READONLY_PASSWORD_ENV, db.READONLY_RUNBOOKS_ENV):
             os.environ.pop(name, None)
 
-    def test_nothing_selected_by_default(self):
+    def test_only_the_two_role_only_runbooks_are_selected_by_default(self):
         db.set_runbook("db-diagnostic")
-        self.assertFalse(db.role_selected())
+        self.assertTrue(db.role_selected())
         db.set_runbook(None)
-        self.assertFalse(db.role_selected("db-diagnostic"))
+        self.assertFalse(db.role_selected())
+        for name in ("db-diagnostic", "connection-check", "role-proof"):
+            self.assertTrue(db.role_selected(name), name)
+        for name in ("staging-state", "storage-rates", "verify-lossless", "snkr-page-check",
+                     "identity-proof-check", "catalogue-import", "readonly-role", "nonsense"):
+            self.assertFalse(db.role_selected(name), name)
 
     def test_variable_widens_the_list(self):
         os.environ[db.READONLY_RUNBOOKS_ENV] = "db-diagnostic, connection-check"
@@ -66,7 +71,7 @@ class SelectionTests(unittest.TestCase):
         for name in ("staging-state", "catalogue-import", "readonly-role", "nonsense"):
             os.environ[db.READONLY_RUNBOOKS_ENV] = name
             with self.assertRaises(common.Refused):
-                db.role_selected("db-diagnostic")
+                db.role_selected("verify-lossless")
 
     def test_role_only_in_code_survives_a_blank_variable(self):
         os.environ[db.READONLY_RUNBOOKS_ENV] = ""
@@ -124,6 +129,111 @@ class SelectionTests(unittest.TestCase):
             db.resolve()
             variables.assert_called_once()
         self.assertEqual(db.expected_identity(), db.Expected("owner", "owner_user"))
+
+
+class RoleOnlyRunbookTests(unittest.TestCase):
+    """db-diagnostic and connection-check are role-only in code: no owner-credential path."""
+    RUNBOOKS = ("db-diagnostic", "connection-check")
+
+    def setUp(self):
+        self.addCleanup(db.set_runbook, None)
+        patcher = mock.patch.dict(os.environ, {}, clear=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for name in (db.READONLY_USER_ENV, db.READONLY_PASSWORD_ENV, db.READONLY_RUNBOOKS_ENV):
+            os.environ.pop(name, None)
+
+    def resolve_refusal(self, runbook):
+        db.set_runbook(runbook)
+        with mock.patch.object(state, "service_variables") as variables, \
+                mock.patch.object(state, "staging_environment"), \
+                mock.patch.object(db, "adopt_staging_app_environment"), \
+                mock.patch.object(state, "railway", return_value={"tcpProxies": PROXY}), \
+                mock.patch.object(db, "database_name_from_railway", return_value="railway"):
+            with self.assertRaises(common.Refused) as caught:
+                db.resolve()
+            variables.assert_not_called()
+        self.assertIn("no fallback", str(caught.exception))
+
+    def test_the_two_runbooks_are_role_only_in_code(self):
+        self.assertEqual(db.ROLE_ONLY_RUNBOOKS, frozenset(self.RUNBOOKS))
+        self.assertLessEqual(db.ROLE_ONLY_RUNBOOKS, db.ROLE_ELIGIBLE_RUNBOOKS)
+        self.assertTrue(db.ROLE_ONLY_RUNBOOKS.isdisjoint(db.ALWAYS_ROLE_RUNBOOKS))
+
+    def test_selected_with_the_variable_unset_blank_or_naming_another_runbook(self):
+        for value in (None, "", " , ", "verify-lossless"):
+            if value is None:
+                os.environ.pop(db.READONLY_RUNBOOKS_ENV, None)
+            else:
+                os.environ[db.READONLY_RUNBOOKS_ENV] = value
+            for name in self.RUNBOOKS:
+                self.assertTrue(db.role_selected(name), (name, value))
+
+    def test_refuse_when_the_role_user_or_password_is_missing_never_the_owner_credential(self):
+        for runbook in self.RUNBOOKS:
+            for user, password in ((None, None), ("", ""), (db.READONLY_ROLE, None),
+                                   (db.READONLY_ROLE, ""), (None, "pw-123456"), ("", "pw-123456")):
+                for name in (db.READONLY_USER_ENV, db.READONLY_PASSWORD_ENV):
+                    os.environ.pop(name, None)
+                if user is not None:
+                    os.environ[db.READONLY_USER_ENV] = user
+                if password is not None:
+                    os.environ[db.READONLY_PASSWORD_ENV] = password
+                self.resolve_refusal(runbook)
+
+    def test_refuse_with_the_variable_blank_and_the_secrets_missing(self):
+        os.environ[db.READONLY_RUNBOOKS_ENV] = ""
+        for runbook in self.RUNBOOKS:
+            self.resolve_refusal(runbook)
+
+    def test_blank_variable_with_the_secrets_set_still_uses_the_role(self):
+        os.environ.update({db.READONLY_RUNBOOKS_ENV: "", db.READONLY_USER_ENV: db.READONLY_ROLE,
+                           db.READONLY_PASSWORD_ENV: "pw-role-123456"})
+        for runbook in self.RUNBOOKS:
+            db.set_runbook(runbook)
+            with mock.patch.object(state, "service_variables") as variables, \
+                    mock.patch.object(state, "staging_environment"), \
+                    mock.patch.object(db, "adopt_staging_app_environment"), \
+                    mock.patch.object(state, "railway", return_value={"tcpProxies": PROXY}), \
+                    mock.patch.object(db, "database_name_from_railway", return_value="railway"):
+                _, values = db.resolve()
+                variables.assert_not_called()
+            self.assertEqual(values["PGUSER"], db.READONLY_ROLE)
+            self.assertEqual(db.expected_identity(), db.Expected("role", db.READONLY_ROLE, "railway"))
+
+    def test_wrong_role_user_refuses_for_both(self):
+        os.environ.update({db.READONLY_USER_ENV: "postgres", db.READONLY_PASSWORD_ENV: "pw-123456"})
+        for runbook in self.RUNBOOKS:
+            db.set_runbook(runbook)
+            with mock.patch.object(state, "service_variables") as variables:
+                with self.assertRaises(common.Refused):
+                    db.resolve()
+                variables.assert_not_called()
+
+    def test_staging_state_still_selects_the_owner_credential(self):
+        os.environ.update({db.READONLY_USER_ENV: db.READONLY_ROLE,
+                           db.READONLY_PASSWORD_ENV: "pw-role-123456"})
+        self.assertFalse(db.role_selected("staging-state"))
+        db.set_runbook("staging-state")
+        owner = {"PGUSER": "owner_user", "PGPASSWORD": "pw-owner-123456", "PGDATABASE": "railway"}
+        with mock.patch.object(state, "service_variables", return_value=dict(owner)) as variables, \
+                mock.patch.object(state, "staging_environment"), \
+                mock.patch.object(db, "adopt_staging_app_environment"), \
+                mock.patch.object(state, "railway", return_value={"tcpProxies": PROXY}):
+            db.resolve()
+            variables.assert_called_once()
+        self.assertEqual(db.expected_identity(), db.Expected("owner", "owner_user"))
+
+    def test_role_proof_selection_is_unchanged(self):
+        self.assertEqual(db.ALWAYS_ROLE_RUNBOOKS, frozenset({"role-proof"}))
+        self.assertTrue(db.role_selected("role-proof"))
+        self.assertNotIn("role-proof", db.ROLE_ONLY_RUNBOOKS)
+
+    def test_the_variable_cannot_shrink_the_role_only_list(self):
+        os.environ[db.READONLY_RUNBOOKS_ENV] = "verify-lossless"
+        for name in self.RUNBOOKS:
+            self.assertTrue(db.role_selected(name))
+        self.assertTrue(db.role_selected("verify-lossless"))
 
 
 class DatabaseNameChildTests(unittest.TestCase):

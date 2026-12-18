@@ -1265,8 +1265,10 @@ def test_range_is_exposed_through_the_api(client, db_session):
     # their midpoint, and the range is what tells a collector the midpoint is
     # sitting between two numbers rather than near either of them. Neither
     # value is discarded to make the headline number look calmer than the
-    # evidence is.
-    assert body["index_value_jpy"] == 810
+    # evidence is. Since 13 Dec 2026 the API withholds that midpoint (810)
+    # because the sources are more than 1.5x apart.
+    assert body["sources_disagree"] is True
+    assert body["index_value_jpy"] is None
     assert body["source_count"] == 2
     assert body["index_version"] == INDEX_VERSION
 
