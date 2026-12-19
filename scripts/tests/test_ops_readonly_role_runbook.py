@@ -423,6 +423,44 @@ class RoleProofOnPostgres(ScratchDatabase):
     def test_user_table_over_grant_fails(self):
         self.assert_fails(f"grant select on users to {db.READONLY_ROLE}", "P1", "P2")
 
+    def expected_readable(self):
+        tables = self.role_proof.manifest()["tables"]
+        view = self.role_proof.manifest()["view"]["name"]
+        return sorted({n for n, e in tables.items() if e["class"] == "read"} | {view})
+
+    def assert_readable(self, p1, expected):
+        import hashlib
+
+        self.assertEqual(p1["readable_relations"], expected)
+        self.assertEqual(p1["readable_relations"], sorted(p1["readable_relations"]))
+        self.assertEqual(p1["readable_sha256"],
+                         hashlib.sha256("\n".join(expected).encode("utf-8")).hexdigest())
+
+    def test_readable_list_for_role_as_created(self):
+        result = self.prove()
+        self.assertEqual(result["overall"], "PASS")
+        expected = self.expected_readable()
+        self.assertEqual(len(expected), 26)
+        self.assertIn(self.role_proof.manifest()["view"]["name"], expected)
+        self.assert_readable(result["tests"]["P1"], expected)
+        text = json.dumps(result)
+        self.assertNotIn(self.db, text)
+        self.assertNotIn(db.READONLY_ROLE, text)
+
+    def test_readable_list_shows_planted_table_grant(self):
+        self.owner(f"grant select on users to {db.READONLY_ROLE}")
+        p1 = self.prove()["tests"]["P1"]
+        self.assertEqual(p1["result"], "FAIL")
+        self.assertIn("users", p1["mismatches"])
+        self.assert_readable(p1, sorted(self.expected_readable() + ["users"]))
+
+    def test_readable_list_shows_planted_one_column_grant(self):
+        self.owner(f"grant select (email) on users to {db.READONLY_ROLE}")
+        p1 = self.prove()["tests"]["P1"]
+        self.assertEqual(p1["result"], "FAIL")
+        self.assertIn("users", p1["mismatches"])
+        self.assert_readable(p1, sorted(self.expected_readable() + ["users"]))
+
     def test_one_column_over_grant_fails(self):
         self.assert_fails(f"grant select (email) on users to {db.READONLY_ROLE}", "P1", "P2")
 
