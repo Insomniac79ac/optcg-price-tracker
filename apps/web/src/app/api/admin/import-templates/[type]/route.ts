@@ -59,7 +59,6 @@ export async function GET(
         {
           error: "Backend template download failed",
           backend_status: backendResponse.status,
-          body_preview: bodyText.slice(0, 500),
         },
         { status: backendResponse.status },
       );

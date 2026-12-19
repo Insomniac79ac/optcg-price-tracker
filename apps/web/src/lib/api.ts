@@ -602,13 +602,10 @@ export class AdminInvalidResponseError extends Error {
  * generic failure message. */
 export class AdminProxyError extends Error {
   backendStatus?: number;
-  bodyPreview?: string;
-
-  constructor(message: string, backendStatus?: number, bodyPreview?: string) {
+  constructor(message: string, backendStatus?: number) {
     super(message);
     this.name = "AdminProxyError";
     this.backendStatus = backendStatus;
-    this.bodyPreview = bodyPreview;
   }
 }
 
@@ -688,14 +685,12 @@ export async function fetchAdminJson<T>(
             error?: string;
             detail?: string;
             backend_status?: number;
-            body_preview?: string;
           } | null,
       );
     if (details?.error) {
       throw new AdminProxyError(
         details.error,
         details.backend_status,
-        details.body_preview,
       );
     }
     if (details?.detail) {

@@ -8,7 +8,9 @@ const { getAdminIdentityForRouteHandler } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/adminSession", () => ({ getAdminIdentityForRouteHandler }));
 
-import { adminAuthHeaders, proxyAdminJson, requireAdminOrResponse } from "./adminProxy";
+vi.mock("@/lib/adminActorAssertion", () => ({ signAdminActorAssertion: async () => "test-assertion" }));
+
+import { adminAuthHeaders, proxyAdminActorJson, proxyAdminJson, requireAdminOrResponse } from "./adminProxy";
 
 const ADMIN_IDENTITY = { id: "staging-admin", email: "admin@example.com" };
 const SAME_ORIGIN = { origin: "http://localhost", "sec-fetch-site": "same-origin" };
@@ -221,5 +223,50 @@ describe("proxyAdminJson", () => {
 
     expect(res.status).toBe(200);
     expect(body).toEqual({ enabled: true });
+  });
+});
+
+describe("non-JSON backend replies", () => {
+  const originalFetch = global.fetch;
+  const originalToken = process.env.ADMIN_TOKEN;
+
+  beforeEach(() => {
+    getAdminIdentityForRouteHandler.mockReset();
+    getAdminIdentityForRouteHandler.mockResolvedValue(ADMIN_IDENTITY);
+    process.env.ADMIN_TOKEN = "server-side-secret";
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    process.env.ADMIN_TOKEN = originalToken;
+    vi.restoreAllMocks();
+  });
+
+  it("proxyAdminJson returns only error and backend_status", async () => {
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response("<html>Internal detail: db=10.0.0.5</html>", { status: 500 }),
+    );
+    const res = await proxyAdminJson(req("http://localhost/api/admin/cache/status"), "/admin/cache/status");
+    const body = await res.json();
+    expect(body).toEqual({ error: "Invalid JSON from backend API", backend_status: 500 });
+    expect(JSON.stringify(body)).not.toContain("10.0.0.5");
+  });
+
+  it("proxyAdminActorJson returns only error and backend_status", async () => {
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response("<html>Internal detail: db=10.0.0.5</html>", { status: 502 }),
+    );
+    const res = await proxyAdminActorJson(
+      req("http://localhost/api/admin/source-mapping-proposals/review", {
+        method: "POST",
+        headers: { ...SAME_ORIGIN, "content-type": "application/json" },
+        body: "{}",
+      }),
+      "/admin/source-mapping-proposals/review",
+    );
+    const body = await res.json();
+    expect(body).toEqual({ error: "Invalid JSON from backend API", backend_status: 502 });
+    expect(JSON.stringify(body)).not.toContain("10.0.0.5");
   });
 });
