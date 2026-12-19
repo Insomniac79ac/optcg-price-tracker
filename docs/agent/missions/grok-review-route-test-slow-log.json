@@ -66,5 +66,5 @@
       "observation_window": "backend-tests in this PR's CI run and in the next staging CI runs."
     }
   },
-  "diff_sha256": "pending"
+  "diff_sha256": "9155ff164d20ff698b38f084a9dee44fa0fbe5031c6aad4bf8fb2a2d170e3d4f"
 }
