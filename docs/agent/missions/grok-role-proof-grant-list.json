@@ -79,5 +79,5 @@
       "observation_window": "The next dispatched role-proof run after merge, on the owner's go."
     }
   },
-  "diff_sha256": "pending"
+  "diff_sha256": "c6402303ff7861e1b4a7e9fc24b964188c6a3f2941be238f1bfaeb41d42006f8"
 }
