@@ -17,6 +17,9 @@
     "significant_recurring_cost": false,
     "yuyu_sale_policy": false
   },
+  "owner_approvals": {
+    "security_or_secrets_policy": "https://github.com/Insomniac79ac/content-pipeline/blob/269383786c811903813db4f16a504d1f912f4092/ops/decisions.md#L311"
+  },
   "impacts": [
     {
       "files": [
@@ -29,7 +32,9 @@
         "apps/web/src/app/api/admin/backup/restore/route.ts",
         "apps/web/src/app/api/admin/backup/validate/route.ts"
       ],
-      "effects": ["application"],
+      "effects": [
+        "application"
+      ],
       "reason": "Each non-JSON backend reply drops the body_preview field. error, backend_status and the HTTP status are unchanged. console.error lines are unchanged and log the status only."
     },
     {
@@ -41,7 +46,9 @@
         "apps/web/src/app/admin/(protected)/release-status/page.tsx",
         "apps/web/src/app/admin/(protected)/system-check/page.tsx"
       ],
-      "effects": ["application"],
+      "effects": [
+        "application"
+      ],
       "reason": "AdminProxyError keeps message and backendStatus and drops bodyPreview; fetchAdminJson no longer reads body_preview. The 5 admin pages drop the preview field and the block that rendered it; they still show the error message and backend status."
     },
     {
@@ -50,13 +57,18 @@
         "apps/web/src/app/api/admin/cards/import/route.test.ts",
         "apps/web/src/lib/noBodyPreview.test.ts"
       ],
-      "effects": ["tests"],
+      "effects": [
+        "tests"
+      ],
       "reason": "adminProxy.test.ts: proxyAdminJson and proxyAdminActorJson return exactly error and backend_status for an HTML backend reply. New route test for cards/import with the same case and a 401 case. New guard test fails if body_preview or bodyPreview appears in any .ts, .tsx, .js, .jsx, .mjs or .cjs file under apps/web/src other than the guard itself."
     }
   ],
   "safeguards": {
     "impact": {
-      "resources": ["GitHub Actions CI (frontend-build)", "Vercel staging web build"],
+      "resources": [
+        "GitHub Actions CI (frontend-build)",
+        "Vercel staging web build"
+      ],
       "routes": [
         "Admin proxy routes under /api/admin that reply through proxyAdminJson or proxyAdminActorJson",
         "POST /api/admin/cards/import",
@@ -67,7 +79,10 @@
         "POST /api/admin/backup/restore",
         "POST /api/admin/backup/validate"
       ],
-      "dependencies": ["staging at b8ba8e41", "merges after the web next 16.5.3 update"],
+      "dependencies": [
+        "staging at b8ba8e41",
+        "merges after the web next 16.5.3 update"
+      ],
       "deployment_impact": "Vercel staging web rebuilds. No collector rollout (changed_runtime_inputs is empty for snkrdunk and yuyutei), no Railway deployment, no migration, no fleet change.",
       "database_writes": 0,
       "source_requests": 0,
@@ -78,11 +93,20 @@
       "procedure": "Native revert PR of this merge with its own docs/agent/missions/<name>.json; Vercel rebuilds staging web.",
       "trigger": "Vercel staging build fails, frontend-build fails on staging after merge, the signed-out website smoke or staging delivery verify fails, or an admin page fails to show its error message.",
       "backup": "Not applicable: no schema or row change.",
-      "validation": ["apps/web/src/lib/adminProxy.test.ts", "apps/web/src/lib/noBodyPreview.test.ts"]
+      "validation": [
+        "apps/web/src/lib/adminProxy.test.ts",
+        "apps/web/src/lib/noBodyPreview.test.ts"
+      ]
     },
     "verification": {
-      "required_checks": ["engineering-gate", "policy-gate", "frontend-build"],
-      "post_change": ["apps/web/src/lib/adminProxy.ts"],
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "frontend-build"
+      ],
+      "post_change": [
+        "apps/web/src/lib/adminProxy.ts"
+      ],
       "observation_window": "This merge's staging delivery verify, including the signed-out website smoke."
     }
   },
