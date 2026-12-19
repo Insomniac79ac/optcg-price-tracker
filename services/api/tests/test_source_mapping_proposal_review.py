@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event
 
 from app.main import app
+from app.settings import settings
 from app.models import (
     CanonicalCard,
     Card,
@@ -584,8 +585,11 @@ def test_detail_diagnoses_inactive_unverified_and_missing_images(db_session, cli
 
 
 def test_review_routes_are_admin_authenticated_get_only_and_do_not_mutate(
-    db_session, client
+    db_session, client, monkeypatch
 ):
+    # The slow-request logger writes one app_log_events row on the shared engine when a
+    # request takes longer than SLOW_REQUEST_MS, which would count as a write below.
+    monkeypatch.setattr(settings, "SLOW_REQUEST_LOGGING_ENABLED", False)
     fixture = _representative_queue(db_session)
     before = (
         db_session.query(SourceMappingProposalGroup).count(),
