@@ -32,7 +32,6 @@ type PageStatus =
 interface ProxyErrorDetails {
   message: string;
   backendStatus?: number;
-  bodyPreview?: string;
 }
 
 const STATUS_STYLES: Record<string, string> = {
@@ -68,7 +67,6 @@ export default function ReleaseStatusPage() {
           setProxyError({
             message: err.message,
             backendStatus: err.backendStatus,
-            bodyPreview: err.bodyPreview,
           });
           setPageStatus("proxy_error");
         } else setPageStatus("error");
@@ -131,11 +129,6 @@ export default function ReleaseStatusPage() {
             <p className="font-medium">{proxyError.message}</p>
             {proxyError.backendStatus !== undefined && (
               <p className="mt-1">backend_status: {proxyError.backendStatus}</p>
-            )}
-            {proxyError.bodyPreview && (
-              <pre className="mt-3 max-h-48 overflow-auto rounded-control border border-signal-red/40 bg-signal-red/10 p-3 text-xs whitespace-pre-wrap">
-                {proxyError.bodyPreview}
-              </pre>
             )}
           </div>
         )}
