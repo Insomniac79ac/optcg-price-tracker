@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "mission": "Web: update next and eslint-config-next to 16.5.3. apps/web/package.json pins next and the devDependency eslint-config-next from 16.4.5 to 16.5.3 (exact pins), and apps/web/package-lock.json is regenerated with npm install --package-lock-only --ignore-scripts. No source, config, Dockerfile or workflow change; apps/web/next.config.ts is unchanged.",
+  "classification": "RED",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": true,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "owner_approvals": {
+    "security_or_secrets_policy": "https://github.com/Insomniac79ac/content-pipeline/blob/269383786c811903813db4f16a504d1f912f4092/ops/decisions.md#L311"
+  },
+  "impacts": [
+    {
+      "files": [
+        "apps/web/package.json",
+        "apps/web/package-lock.json"
+      ],
+      "effects": [
+        "infrastructure"
+      ],
+      "reason": "package.json: next 16.4.5 -> 16.5.3 and eslint-config-next 16.4.5 -> 16.5.3. Lockfile: 12 entries added, all @next/safe-image-optimization 0.0.5 and its 11 optional platform packages (a dependency of next 16.5.3); 0 removed; 44 changed: the root entry's two pins; @next/env, @next/eslint-plugin-next and the 8 @next/swc-* packages 16.4.5 -> 16.5.3; next 16.4.5 -> 16.5.3; eslint-config-next 16.4.5 -> 16.5.3; @swc/helpers 0.5.23 -> 0.5.24; sharp 0.35.5 -> 0.35.6 with its 16 @img/sharp-* and 10 @img/sharp-libvips-* packages (0.35.5 -> 0.35.6, libvips 1.3.4 -> 1.3.5) and sharp's nested semver 7.8.5 -> 7.8.6, as next 16.5.3 declares optional sharp ^0.35.6; dev fastq 1.20.3 -> 1.20.5; tslib 2.8.1 gains optional true. Every resolved URL is registry.npmjs.org and every entry has an integrity hash; no added package has an install script. react and react-dom stay 19.2.4."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "GitHub Actions CI (frontend-build)",
+        "Vercel staging web build"
+      ],
+      "routes": [
+        "None new"
+      ],
+      "dependencies": [
+        "staging at b8ba8e41"
+      ],
+      "deployment_impact": "Vercel staging web rebuilds. No collector rollout (changed_runtime_inputs is empty for snkrdunk and yuyutei), no Railway deployment, no migration, no fleet change.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 20
+    },
+    "recovery": {
+      "artifact": "b8ba8e4171fc104c80b4143014d3b4b39e6ecfae",
+      "procedure": "Native revert PR of this merge with its own docs/agent/missions/<name>.json; apps/web returns to next and eslint-config-next 16.4.5 and the previous lockfile, and Vercel rebuilds staging web.",
+      "trigger": "Vercel staging build fails, frontend-build fails on staging after merge, the signed-out website smoke or staging delivery verify fails, or pages or card images break on staging web.",
+      "backup": "Not applicable: no schema or row change.",
+      "validation": [
+        "scripts/tests/test_staging_mission.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "frontend-build"
+      ],
+      "post_change": [
+        "apps/web/package.json",
+        "apps/web/package-lock.json"
+      ],
+      "observation_window": "This merge's staging delivery verify, including the signed-out website smoke (public pages, sign-in redirects, card images)."
+    }
+  },
+  "diff_sha256": "0e2915881e9861c8a936292a3664f3ff760581cca1a36334667c50a38d68a6d7"
+}
