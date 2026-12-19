@@ -17,6 +17,9 @@
     "significant_recurring_cost": false,
     "yuyu_sale_policy": false
   },
+  "owner_approvals": {
+    "security_or_secrets_policy": "https://github.com/Insomniac79ac/content-pipeline/blob/269383786c811903813db4f16a504d1f912f4092/ops/decisions.md#L311"
+  },
   "impacts": [
     {
       "files": [
