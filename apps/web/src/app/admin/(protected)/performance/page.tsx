@@ -38,7 +38,6 @@ type PageStatus =
 interface ProxyErrorDetails {
   message: string;
   backendStatus?: number;
-  bodyPreview?: string;
 }
 
 const DEFAULT_STATUS_STYLE = "bg-neutral-500/15 text-neutral-300 ring-1 ring-inset ring-neutral-500/30";
@@ -78,7 +77,6 @@ export default function PerformancePage() {
           setProxyError({
             message: err.message,
             backendStatus: err.backendStatus,
-            bodyPreview: err.bodyPreview,
           });
           setStatus("proxy_error");
         } else setStatus("error");
@@ -159,11 +157,6 @@ export default function PerformancePage() {
             <p className="font-medium">{proxyError.message}</p>
             {proxyError.backendStatus !== undefined && (
               <p className="mt-1">backend_status: {proxyError.backendStatus}</p>
-            )}
-            {proxyError.bodyPreview && (
-              <pre className="mt-3 max-h-48 overflow-auto rounded-control border border-signal-red/40 bg-signal-red/10 p-3 text-left text-xs whitespace-pre-wrap text-signal-red">
-                {proxyError.bodyPreview}
-              </pre>
             )}
           </ErrorState>
         )}

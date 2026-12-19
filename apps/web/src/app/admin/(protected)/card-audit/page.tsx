@@ -42,7 +42,6 @@ type PageStatus =
 interface ProxyErrorDetails {
   message: string;
   backendStatus?: number;
-  bodyPreview?: string;
 }
 
 export default function CardAuditPage() {
@@ -72,7 +71,6 @@ export default function CardAuditPage() {
           setProxyError({
             message: err.message,
             backendStatus: err.backendStatus,
-            bodyPreview: err.bodyPreview,
           });
           setStatus("proxy_error");
         } else if (err instanceof AdminInvalidResponseError)
@@ -170,11 +168,6 @@ export default function CardAuditPage() {
             <p className="font-medium">{proxyError.message}</p>
             {proxyError.backendStatus !== undefined && (
               <p className="mt-1">backend_status: {proxyError.backendStatus}</p>
-            )}
-            {proxyError.bodyPreview && (
-              <pre className="mt-3 max-h-48 overflow-auto rounded-control border border-signal-red/40 bg-signal-red/10 p-3 text-left text-xs whitespace-pre-wrap text-signal-red">
-                {proxyError.bodyPreview}
-              </pre>
             )}
           </ErrorState>
         )}
