@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "mission": "Ops: role-proof lists the relations the read role can read. P1 in scripts/ops/role_proof.py adds readable_relations, the sorted bare names of public tables, partitioned tables, views, materialized views and foreign tables where the role has SELECT on the relation or on any column, taken from the rows P1 already reads, and readable_sha256, the sha256 of those names joined by newlines with no trailing newline. Both are written on PASS as well as on FAIL, only into role-proof.json in the run artifact; the run summary still reports PASS or FAIL per test. The module docstring says relation names are listed on PASS too. No new privilege query, no write, no workflow change, and the PASS or FAIL rules of P0 to P7 are unchanged.",
+  "classification": "RED",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": true,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "owner_approvals": {
+    "security_or_secrets_policy": "https://github.com/Insomniac79ac/content-pipeline/blob/269383786c811903813db4f16a504d1f912f4092/ops/decisions.md#L311"
+  },
+  "impacts": [
+    {
+      "files": [
+        "scripts/ops/role_proof.py"
+      ],
+      "effects": [
+        "infrastructure"
+      ],
+      "reason": "P1 collects the names of non-sequence public relations the role can read (table SELECT or any column SELECT) while it walks the rows it already reads, sorts them, and returns them with their sha256. Docstring updated. Pass conditions unchanged."
+    },
+    {
+      "files": [
+        "scripts/tests/test_ops_readonly_role_runbook.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "RoleProofOnPostgres: for the role as created, readable_relations equals the 25 read-class manifest tables plus ops_ro_app_log_summary and readable_sha256 matches; a planted table SELECT grant on users and a planted one-column SELECT grant on users each add users to readable_relations and to mismatches; the output still contains no database or role name."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "GitHub Actions CI (agent-state-tests)",
+        "ops-readonly role-proof runbook (only when dispatched)"
+      ],
+      "routes": [
+        "None"
+      ],
+      "dependencies": [
+        "staging at b8ba8e41",
+        "merges after the web next 16.5.3 update and the admin proxy error body change"
+      ],
+      "deployment_impact": "No service rolls: role-proof runs only by dispatch. No collector rollout (changed_runtime_inputs is empty for snkrdunk and yuyutei), no migration, no fleet change.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 5
+    },
+    "recovery": {
+      "artifact": "b8ba8e4171fc104c80b4143014d3b4b39e6ecfae",
+      "procedure": "Native revert PR of this merge with its own docs/agent/missions/<name>.json.",
+      "trigger": "A role-proof run after merge fails a test that passed before, or role-proof.json is missing or malformed.",
+      "backup": "Not applicable: no schema or row change.",
+      "validation": [
+        "scripts/tests/test_ops_readonly_role_runbook.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "scripts/ops/role_proof.py"
+      ],
+      "observation_window": "The next dispatched role-proof run after merge, on the owner's go."
+    }
+  },
+  "diff_sha256": "c6402303ff7861e1b4a7e9fc24b964188c6a3f2941be238f1bfaeb41d42006f8"
+}
