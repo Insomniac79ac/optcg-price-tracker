@@ -86,5 +86,5 @@
       "observation_window": "This merge's staging delivery verify, including the signed-out website smoke."
     }
   },
-  "diff_sha256": "pending"
+  "diff_sha256": "6573320c0e529f31b0981f82661af1e534f600f3612ebb29b01525c7c6bf874c"
 }
