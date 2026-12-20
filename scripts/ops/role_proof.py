@@ -2,13 +2,16 @@
 
 Always connects as the read role (scripts/ops/db.py ALWAYS_ROLE_RUNBOOKS), whatever the
 STAGING_READONLY_RUNBOOKS variable says. Output is test ids with PASS or FAIL, booleans, counts and
-SQLSTATEs only: no row value, no error text, no host, port, role or database name. On FAIL the
-relation names involved may be listed (schema metadata already public in the model files). Negative
+SQLSTATEs only: no row value, no error text, no host, port, role or database name. P1 lists the
+bare names of the public relations the role can read, on PASS as well as on FAIL, with a sha256 of
+that list (schema metadata already public in the model files). On FAIL the relation names involved
+may be listed. Negative
 reads use LIMIT 0 inside a savepoint, so even a wrong grant returns no data. Every shipped
 diagnostic is executed and its rows are discarded (P5).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 
 from ops import common
@@ -70,7 +73,13 @@ def p0_identity(conn):
 
 
 def p1_privileges(conn, tables):
-    """Every relation in public from pg_class against the manifest; names only on mismatch."""
+    """Every relation in public from pg_class against the manifest.
+
+    Also lists readable_relations: the sorted bare names of public tables, partitioned tables,
+    views, materialized views and foreign tables where the role has SELECT on the relation or on
+    any column (the same rule P1 uses for its selectable test), and readable_sha256, the sha256 of
+    those names joined by newlines with no trailing newline.
+    """
     readable = {n for n, e in tables.items() if e["class"] == "read"}
     view = manifest()["view"]["name"]
     rows = conn.execute(
@@ -82,16 +91,22 @@ def p1_privileges(conn, tables):
         "        and has_column_privilege(c.oid, a.attnum, 'SELECT')) "
         "from pg_class c join pg_namespace n on n.oid = c.relnamespace "
         "where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')", (WRITE_PRIVILEGES,)).fetchall()
-    mismatches, seen = [], 0
+    mismatches, seen, readable_relations = [], 0, []
     for name, kind, select, write, any_column in rows:
         if kind in ("r", "p"):
             seen += 1
         allowed = name in readable or name == view
         if write or (kind == "S" and select) or (kind != "S" and (select or any_column) != allowed):
             mismatches.append(name)
+        if kind != "S" and (select or any_column):
+            readable_relations.append(name)
+    readable_relations.sort()
     classified = len(tables)
     return not mismatches and seen == classified, {"relations_seen": len(rows), "tables_seen": seen,
-                                                    "tables_classified": classified, "mismatches": sorted(mismatches)}
+                                                    "tables_classified": classified, "mismatches": sorted(mismatches),
+                                                    "readable_relations": readable_relations,
+                                                    "readable_sha256": hashlib.sha256(
+                                                        "\n".join(readable_relations).encode("utf-8")).hexdigest()}
 
 
 def p2_negative_reads(conn, tables):
