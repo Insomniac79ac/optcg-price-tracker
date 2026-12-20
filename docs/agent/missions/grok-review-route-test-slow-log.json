@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "mission": "Tests: keep the slow-request log write out of the review route read-only check. test_review_routes_are_admin_authenticated_get_only_and_do_not_mutate in services/api/tests/test_source_mapping_proposal_review.py turns off SLOW_REQUEST_LOGGING_ENABLED with monkeypatch for its duration, so the slow-request logger cannot write an app_log_events row on the shared engine while the test counts statements. The assertions are unchanged. Test only; no application code changes.",
+  "classification": "GREEN",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "services/api/tests/test_source_mapping_proposal_review.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "The test adds the monkeypatch fixture, imports settings and sets SLOW_REQUEST_LOGGING_ENABLED to false before it runs. The statement check still requires only SELECT and PRAGMA, and the row counts before and after are still compared."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "GitHub Actions CI (backend-tests)"
+      ],
+      "routes": [
+        "None"
+      ],
+      "dependencies": [
+        "staging at b8ba8e41",
+        "merges after the web next 16.5.3 update, the admin proxy error body change and the role-proof readable relation list"
+      ],
+      "deployment_impact": "No service rolls: tests only. No collector rollout (changed_runtime_inputs is empty for snkrdunk and yuyutei), no migration, no fleet change.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 5
+    },
+    "recovery": {
+      "artifact": "b8ba8e4171fc104c80b4143014d3b4b39e6ecfae",
+      "procedure": "Native revert PR of this merge with its own docs/agent/missions/<name>.json.",
+      "trigger": "backend-tests fails on this test after merge.",
+      "backup": "Not applicable: no schema or row change.",
+      "validation": [
+        "services/api/tests/test_source_mapping_proposal_review.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "backend-tests"
+      ],
+      "post_change": [
+        "services/api/tests/test_source_mapping_proposal_review.py"
+      ],
+      "observation_window": "backend-tests in this PR's CI run and in the next staging CI runs."
+    }
+  },
+  "diff_sha256": "9155ff164d20ff698b38f084a9dee44fa0fbe5031c6aad4bf8fb2a2d170e3d4f"
+}
