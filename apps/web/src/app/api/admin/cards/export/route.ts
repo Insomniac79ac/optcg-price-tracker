@@ -51,7 +51,6 @@ export async function GET(request: NextRequest) {
         {
           error: "Backend export failed",
           backend_status: backendResponse.status,
-          body_preview: bodyText.slice(0, 500),
         },
         { status: backendResponse.status },
       );
