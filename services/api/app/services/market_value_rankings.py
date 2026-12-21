@@ -40,6 +40,7 @@ from app.models.market_value_membership import (
 )
 from app.models.market_value_point import MarketValuePoint
 from app.models.release_product import ReleaseProduct
+from app.schemas import bounds_sources_disagree
 from app.services.cache import get_or_set_cache
 from app.services.display_image import get_display_images_for_prints
 from app.services.market_index_change import eligible_contributor_set
@@ -67,6 +68,7 @@ from app.services.market_value_read import (
 # Entries are keyed by the latest persisted as_of, so this only bounds how long
 # an entry for the same date can be served (label changes, a re-seeded date).
 RANKINGS_CACHE_TTL_SECONDS = 3600
+RANKINGS_SHOWN_VERSION = "shown2"
 
 
 class MarketValueIntegrityError(RuntimeError):
@@ -200,6 +202,8 @@ def _snapshots(db: Session, dates: tuple[date, ...], catalogue):
                 MarketIndexSnapshot.source_semantics_version,
                 MarketIndexSnapshot.calculated_at,
                 MarketIndexSnapshot.provenance,
+                MarketIndexSnapshot.source_price_range_low_jpy,
+                MarketIndexSnapshot.source_price_range_high_jpy,
             )
         )
         .where(
@@ -339,7 +343,24 @@ def _ranking_cache_key(
     TTL only bounds how long a same-as_of entry can outlive a label change."""
     scope = "overall" if release_product_id is None else f"release-{release_product_id}"
     suffix = ":".join(str(p) for p in parts)
-    return f"market_value/{kind}:{scope}:{as_of.isoformat()}:{suffix}"
+    # The version segment changes when the shown list changes shape, so an
+    # entry stored before a deploy is never served after it.
+    return f"market_value/{kind}:{scope}:{as_of.isoformat()}:{RANKINGS_SHOWN_VERSION}:{suffix}"
+
+
+def _sources_disagree(row: MarketIndexSnapshot) -> bool:
+    return bounds_sources_disagree(
+        row.source_price_range_low_jpy, row.source_price_range_high_jpy
+    )
+
+
+def _disagreed_prints(snapshots, dates: tuple[date, ...]) -> set[int]:
+    """Prints whose stored source range disagrees on any of these dates."""
+    return {
+        row.card_print_id
+        for row in snapshots
+        if row.snapshot_date in dates and _sources_disagree(row)
+    }
 
 
 def get_market_value_movers(
@@ -469,6 +490,14 @@ def _compute_market_value_movers(
                 (r for r in step.contributions if r.delta_jpy),
                 key=lambda r: (-abs(r.delta_jpy), r.card_print_id),
             )
+        # A mover whose sources disagree on the prior or the current day is
+        # left out of the list, as an unpriced print is. The step, its
+        # integrity checks and the panel above are computed from the stored
+        # values and stay unchanged.
+        disagreed = _disagreed_prints(
+            snapshots, (point.prior_point_date, point.point_date)
+        )
+        ranked = [r for r in ranked if r.card_print_id not in disagreed]
         page = ranked[:limit]
         identities = _identities(db, [r.card_print_id for r in page], catalogue)
         with localcontext() as context:
@@ -572,7 +601,13 @@ def _compute_market_value_most_valuable(
             != point.current_version_pairs
         ):
             raise MarketValueIntegrityError("snapshot_version_mismatch")
-        ranked = sorted(rows, key=lambda r: (-r.index_value_jpy, r.card_print_id))
+        # Integrity is checked on every stored priced row above. A print whose
+        # sources disagree is then left out of the shown list, ranked as an
+        # unpriced print is.
+        ranked = sorted(
+            (r for r in rows if not _sources_disagree(r)),
+            key=lambda r: (-r.index_value_jpy, r.card_print_id),
+        )
         page = ranked[offset : offset + limit]
         identities = _identities(db, [r.card_print_id for r in page], catalogue)
         return MarketValueMostValuableOut(
