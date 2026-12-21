@@ -58,7 +58,7 @@
         "/collection"
       ],
       "dependencies": [
-        "staging at 00e292f1"
+        "staging at a374b513"
       ],
       "deployment_impact": "Vercel staging web rebuilds (about 5 minutes). No API, worker, collector or Railway deployment (changed_runtime_inputs is empty for snkrdunk and yuyutei), no migration, no fleet change.",
       "database_writes": 0,
@@ -66,7 +66,7 @@
       "estimated_runtime_minutes": 10
     },
     "recovery": {
-      "artifact": "00e292f1363c511a871046e9fec1269429251a0a",
+      "artifact": "a374b513e4a242c9c3870d5e34337578d8900585",
       "procedure": "Native revert PR of this merge with its own docs/agent/missions/<name>.json; Vercel rebuilds staging web.",
       "trigger": "Vercel staging build fails, frontend-build fails on staging, or the /collection history chart fails to render.",
       "backup": "Not applicable: no schema or row change.",
