@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "mission": "Web: break collection history chart line on missing dates, null values, recorded segment breaks and non-publishable steps (issue #381). Updates HistoryPoint in apps/web/src/lib/collection.ts to carry optional segment_number, step_publishable and step_reason; updates CollectionHistoryChart.tsx to sort points by calendar day and lift the SVG pen on null values, missing calendar dates, recorded segment_number changes and step_publishable === false; adds Vitest regression tests in CollectionHistoryChart.test.tsx and logs the change in docs/agent/PRODUCT_LOG.md. Web-only change; no API, collector or database change.",
+  "classification": "GREEN",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "apps/web/src/lib/collection.ts",
+        "apps/web/src/components/collection/CollectionHistoryChart.tsx"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "Pass optional segment_number, step_publishable and step_reason through HistoryPoint and break the SVG path in CollectionHistoryChart on null values, missing calendar dates, segment_number changes and non-publishable steps instead of bridging gaps."
+    },
+    {
+      "files": [
+        "apps/web/src/components/collection/CollectionHistoryChart.test.tsx"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Vitest unit tests covering consecutive days, missing dates in recorded and preview series, explicit null values, recorded segment breaks, non-publishable steps, unsorted dates and empty states."
+    },
+    {
+      "files": [
+        "docs/agent/PRODUCT_LOG.md"
+      ],
+      "effects": [
+        "documentation"
+      ],
+      "reason": "Record the PRODUCT-lane web change for issue #381."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "GitHub Actions CI (frontend-build)",
+        "Vercel staging web build"
+      ],
+      "routes": [
+        "/collection"
+      ],
+      "dependencies": [
+        "staging at 00e292f1"
+      ],
+      "deployment_impact": "Vercel staging web rebuilds (about 5 minutes). No API, worker, collector or Railway deployment (changed_runtime_inputs is empty for snkrdunk and yuyutei), no migration, no fleet change.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 10
+    },
+    "recovery": {
+      "artifact": "00e292f1363c511a871046e9fec1269429251a0a",
+      "procedure": "Native revert PR of this merge with its own docs/agent/missions/<name>.json; Vercel rebuilds staging web.",
+      "trigger": "Vercel staging build fails, frontend-build fails on staging, or the /collection history chart fails to render.",
+      "backup": "Not applicable: no schema or row change.",
+      "validation": [
+        "scripts/tests/test_staging_mission.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "frontend-build"
+      ],
+      "post_change": [
+        "apps/web/src/components/collection/CollectionHistoryChart.tsx",
+        "apps/web/src/components/collection/CollectionHistoryChart.test.tsx",
+        "apps/web/src/lib/collection.ts",
+        "docs/agent/PRODUCT_LOG.md"
+      ],
+      "observation_window": "This merge's staging delivery verify, including the signed-out website smoke."
+    }
+  },
+  "diff_sha256": "2b7301f893703514fd3959208b397ae6aab1a78fc0cba8a2fc25a78a298c4544"
+}
