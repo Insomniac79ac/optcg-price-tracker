@@ -112,6 +112,9 @@ export interface RecordedChange {
 export interface HistoryPoint {
   date: string;
   value_jpy: number | null;
+  step_publishable?: boolean | null;
+  step_reason?: string | null;
+  segment_number?: number;
 }
 
 export interface CollectionValue {

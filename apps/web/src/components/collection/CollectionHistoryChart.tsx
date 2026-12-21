@@ -14,18 +14,36 @@ function dayNumber(iso: string): number {
   return Math.round(Date.parse(`${iso.slice(0, 10)}T00:00:00Z`) / 86_400_000);
 }
 
-/** SVG path for one series; a missing day (null value) breaks the line
- * instead of being drawn through, like the Market chart. */
+/** SVG path for one series. Breaks the line on null values, missing calendar
+ * dates, recorded segment breaks, or non-publishable steps instead of drawing
+ * a bridge across gaps. */
 function pathFor(points: HistoryPoint[], x: (iso: string) => number, y: (v: number) => number): string {
+  const ordered = [...points].sort((a, b) => dayNumber(a.date) - dayNumber(b.date));
   let d = "";
   let pen = false;
-  for (const point of points) {
+  let prevDay: number | null = null;
+  let prevSegment: number | undefined = undefined;
+  for (const point of ordered) {
     if (point.value_jpy === null) {
       pen = false;
+      prevDay = null;
+      prevSegment = undefined;
       continue;
+    }
+    const day = dayNumber(point.date);
+    const missingDay = prevDay !== null && day - prevDay !== 1;
+    const segmentBreak =
+      point.segment_number !== undefined &&
+      prevSegment !== undefined &&
+      point.segment_number !== prevSegment;
+    const unpublishableStep = point.step_publishable === false;
+    if (pen && (missingDay || segmentBreak || unpublishableStep)) {
+      pen = false;
     }
     d += `${pen ? "L" : "M"}${x(point.date).toFixed(1)} ${y(point.value_jpy).toFixed(1)} `;
     pen = true;
+    prevDay = day;
+    prevSegment = point.segment_number;
   }
   return d.trim();
 }
