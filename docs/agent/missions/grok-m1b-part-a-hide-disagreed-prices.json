@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "target": "staging",
-  "mission": "API: Market Value movers, most valuable, portfolio and watchlist leave out prints whose sources disagree. When a print's stored source price range on the archived snapshot row is more than 1.5x apart (the existing 2 x high > 3 x low test), the Market Value most valuable list leaves it out and ranks it as unpriced, and the Market Value movers list leaves it out when it disagrees on the prior or the current day of the step. The collection, watchlist and portfolio value history read such a print as unpriced, so it is left out of the portfolio total like a missing price. The integrity checks, the movers panel, the Market Value tracked total and its history, the Card Pirate Index and the confidence label are computed from the stored values and unchanged. The rankings cache key gains a version segment so entries stored before the deploy are not served after it. No migration, no stored value changes, no collector or worker file, no web file.",
+  "mission": "API: Market Value movers, most valuable, portfolio and watchlist leave out prints whose sources disagree. When a print's stored source price range on the archived snapshot row is more than 1.5x apart (the existing 2 x high > 3 x low test), the Market Value most valuable list leaves it out and ranks it as unpriced, and the Market Value movers list leaves it out when it disagrees on the prior or the current day of the step. Live collection, watchlist and 30-day preview reads treat such a print as unpriced so it is left out of live portfolio totals like a missing price. The daily collection_value_points writer (plan_points) passes exclude_disagreed=False to stay on the stored-value methodology, preserving existing conflict checks and immutable historical records across reruns and rollbacks (temporary difference between recorded history and displayed live/preview portfolio values accepted). The integrity checks, the movers panel, the Market Value tracked total and its history, the Card Pirate Index and the confidence label are computed from the stored values and unchanged. The rankings cache key gains a version segment so entries stored before the deploy are not served after it. No DB migration, no stored value changes, no collector runtime input change, no web file.",
   "classification": "RED",
   "red_decisions": {
     "ambiguous_approval": false,
@@ -18,7 +18,7 @@
     "yuyu_sale_policy": false
   },
   "owner_approvals": {
-    "pricing_methodology": "https://github.com/Insomniac79ac/content-pipeline/blob/269383786c811903813db4f16a504d1f912f4092/ops/decisions.md#L311"
+    "pricing_methodology": "https://github.com/Insomniac79ac/content-pipeline/blob/985f21af1da9d9c60c00f3ca3e969be9887fd0c7/ops/decisions.md#L170"
   },
   "impacts": [
     {
@@ -37,24 +37,36 @@
       "effects": [
         "application"
       ],
-      "reason": "load_day_values also reads the stored source range columns and returns a print whose range disagrees with no value, so the collection entries and summary, the by-release shares, what you paid, the watchlist and the portfolio value history treat it as unpriced."
+      "reason": "load_day_values also reads the stored source range columns and accepts exclude_disagreed (default True). By default it returns a print whose range disagrees with no value, so live collection entries and summary, by-release shares, what you paid, watchlist and portfolio preview treat it as unpriced. Callers passing exclude_disagreed=False keep the stored value."
+    },
+    {
+      "files": [
+        "services/api/app/accounts/value_history.py"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "plan_points passes exclude_disagreed=False when reading current and prior day values so the daily collection_value_points writer stays on the stored-value methodology, keeping immutable historical rows consistent across reruns and rollbacks while preview continues to use the default disagreement filter."
     },
     {
       "files": [
         "services/api/tests/test_market_value_rankings_sources_disagree.py",
-        "services/api/tests/test_accounts_sources_disagree.py"
+        "services/api/tests/test_accounts_sources_disagree.py",
+        "services/api/tests/test_collection_value_history_sources_disagree.py"
       ],
       "effects": [
         "tests"
       ],
-      "reason": "Rankings: a disagreed print leaves most valuable and lowers total_eligible; a range of exactly 1.5x or no range stays; a prior-day disagreement does not change most valuable; a mover that disagrees on either day leaves the list with contiguous ranks; the panel is unchanged; the cache key carries the version. Accounts: a disagreed holding is no_price and left out of the collection total; a range of exactly 1.5x stays priced; a disagreed watchlist print is no_price with no target gap."
+      "reason": "Rankings: a disagreed print leaves most valuable and lowers total_eligible; a range of exactly 1.5x or no range stays; a prior-day disagreement does not change most valuable; a mover that disagrees on either day leaves the list with contiguous ranks; the panel is unchanged; the cache key carries the version. Accounts: a disagreed holding is no_price and left out of the collection total; a range of exactly 1.5x stays priced; a disagreed watchlist print is no_price with no target gap. Collection value history: rerunning a recorded day with disagreement on that day or the prior day raises no CollectionValuePointConflict; pipeline double run exits 0; rows match pre-change stored-value rollback shape; reads and preview still hide the disagreed print while stored daily points keep it; exact 1.5x boundary stays priced everywhere."
     }
   ],
   "safeguards": {
     "impact": {
       "resources": [
         "GitHub Actions CI (backend-tests)",
-        "Railway staging API"
+        "Railway staging optcg-price-tracker",
+        "Railway staging market-index-snapshot",
+        "Railway staging official-images-mirror"
       ],
       "routes": [
         "GET /analytics/market-value/movers",
@@ -64,22 +76,22 @@
         "GET /me/watchlist"
       ],
       "dependencies": [
-        "staging at b8ba8e41",
-        "merges after the web next 16.5.3 update, the admin proxy error body change, the role-proof readable relation list and the review route test change"
+        "staging at 00e292f1"
       ],
-      "deployment_impact": "The staging API rebuilds on Railway (about 40 minutes with verify). The web app is not changed. No collector rollout (changed_runtime_inputs is empty for snkrdunk and yuyutei), no migration, no fleet change.",
+      "deployment_impact": "Railway staging services optcg-price-tracker, market-index-snapshot and official-images-mirror all watch services/api/** and rebuild on deploy (about 40 minutes with verify). The web app is not changed. No collector rollout (changed_runtime_inputs is empty for snkrdunk and yuyutei), no DB migration, no fleet change.",
       "database_writes": 0,
       "source_requests": 0,
       "estimated_runtime_minutes": 40
     },
     "recovery": {
-      "artifact": "b8ba8e4171fc104c80b4143014d3b4b39e6ecfae",
-      "procedure": "Native revert PR of this merge with its own docs/agent/missions/<name>.json; the staging API rebuilds. No stored value changes, so a revert restores every response.",
-      "trigger": "Baseline window: the first 24 hours after merge. Rollback when any of these labels is observed: disagreed_print_listed (a movers or most valuable entry whose stored range is over 1.5x), disagreed_holding_priced (a collection or watchlist entry shows a value while its stored range is over 1.5x), agreeing_print_missing (a print whose range is within 1.5x or absent disappears from a list or loses its portfolio value), rankings_integrity_error (a movers or most valuable request returns an integrity error that it did not return before), tracked_total_changed (the Market Value tracked total or its history differs from the pre-merge response), api_deploy_failed (the staging API deploy or verify fails).",
+      "artifact": "00e292f1363c511a871046e9fec1269429251a0a",
+      "procedure": "Native revert PR of this merge with its own docs/agent/missions/<name>.json; the three Railway services watching services/api/** rebuild. Because plan_points stays on stored values and no stored values or schemas change, daily writer reruns and rollbacks do not trigger CollectionValuePointConflict and a revert restores every response cleanly.",
+      "trigger": "Baseline window: the first 24 hours after merge. Rollback when any of these labels is observed: disagreed_print_listed (a movers or most valuable entry whose stored range is over 1.5x), disagreed_holding_priced (a collection or watchlist entry shows a value while its stored range is over 1.5x), agreeing_print_missing (a print whose range is within 1.5x or absent disappears from a list or loses its portfolio value), rankings_integrity_error (a movers or most valuable request returns an integrity error that it did not return before), tracked_total_changed (the Market Value tracked total or its history differs from the pre-merge response), collection_value_point_conflict (a daily collection_value_points rerun raises CollectionValuePointConflict), api_deploy_failed (the staging API deploy or verify fails).",
       "backup": "Not applicable: no schema or row change.",
       "validation": [
         "services/api/tests/test_market_value_rankings_sources_disagree.py",
-        "services/api/tests/test_accounts_sources_disagree.py"
+        "services/api/tests/test_accounts_sources_disagree.py",
+        "services/api/tests/test_collection_value_history_sources_disagree.py"
       ]
     },
     "verification": {
@@ -90,10 +102,11 @@
       ],
       "post_change": [
         "services/api/app/services/market_value_rankings.py",
-        "services/api/app/accounts/valuation.py"
+        "services/api/app/accounts/valuation.py",
+        "services/api/app/accounts/value_history.py"
       ],
       "observation_window": "Verify staging merge after the owner's hand merge; then the same day on staging, the Market Value movers and most valuable responses and the Market Value tracked total are read and compared with the pre-merge responses."
     }
   },
-  "diff_sha256": "e36f0ba6e391addaa201b4f8f39615563f17dd1124a8378d966340aec6e8dc33"
+  "diff_sha256": "04df4774f2f2a1282b1c37e0ad3c90a9f5c0cbf891facf0457ec3121b0a5992a"
 }
