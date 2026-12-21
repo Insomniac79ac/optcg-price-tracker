@@ -6,7 +6,8 @@ const WIDTH = 640;
 const HEIGHT = 200;
 const PAD_Y = 14;
 
-type Series = { points: HistoryPoint[]; className: string };
+type Series = { points: HistoryPoint[]; className: string; markerClassName: string };
+type PricedPoint = HistoryPoint & { value_jpy: number };
 
 /** Day number since the epoch for an ISO date, so both series share one
  * calendar axis. */
@@ -14,18 +15,22 @@ function dayNumber(iso: string): number {
   return Math.round(Date.parse(`${iso.slice(0, 10)}T00:00:00Z`) / 86_400_000);
 }
 
-/** SVG path for one series. Breaks the line on null values, missing calendar
- * dates, recorded segment breaks, or non-publishable steps instead of drawing
- * a bridge across gaps. */
-function pathFor(points: HistoryPoint[], x: (iso: string) => number, y: (v: number) => number): string {
+/** Split one series into continuous runs of priced points. A run ends on a
+ * null value, a missing calendar date, a recorded segment break, or a
+ * non-publishable step, so no line is drawn across a gap. */
+function runsFor(points: HistoryPoint[]): PricedPoint[][] {
   const ordered = [...points].sort((a, b) => dayNumber(a.date) - dayNumber(b.date));
-  let d = "";
-  let pen = false;
+  const runs: PricedPoint[][] = [];
+  let current: PricedPoint[] = [];
   let prevDay: number | null = null;
   let prevSegment: number | undefined = undefined;
+  const close = () => {
+    if (current.length > 0) runs.push(current);
+    current = [];
+  };
   for (const point of ordered) {
     if (point.value_jpy === null) {
-      pen = false;
+      close();
       prevDay = null;
       prevSegment = undefined;
       continue;
@@ -37,21 +42,42 @@ function pathFor(points: HistoryPoint[], x: (iso: string) => number, y: (v: numb
       prevSegment !== undefined &&
       point.segment_number !== prevSegment;
     const unpublishableStep = point.step_publishable === false;
-    if (pen && (missingDay || segmentBreak || unpublishableStep)) {
-      pen = false;
+    if (current.length > 0 && (missingDay || segmentBreak || unpublishableStep)) {
+      close();
     }
-    d += `${pen ? "L" : "M"}${x(point.date).toFixed(1)} ${y(point.value_jpy).toFixed(1)} `;
-    pen = true;
+    current.push(point as PricedPoint);
     prevDay = day;
     prevSegment = point.segment_number;
   }
-  return d.trim();
+  close();
+  return runs;
+}
+
+/** SVG path for one series: one subpath per continuous run of two or more
+ * points. A run of one point has no line and is drawn as a marker instead. */
+function pathFor(points: HistoryPoint[], x: (iso: string) => number, y: (v: number) => number): string {
+  return runsFor(points)
+    .filter((run) => run.length >= 2)
+    .map((run) =>
+      run
+        .map((point, i) => `${i === 0 ? "M" : "L"}${x(point.date).toFixed(1)} ${y(point.value_jpy).toFixed(1)}`)
+        .join(" "),
+    )
+    .join(" ");
+}
+
+/** Priced points that belong to no line: runs of exactly one point. */
+function isolatedFor(points: HistoryPoint[]): PricedPoint[] {
+  return runsFor(points)
+    .filter((run) => run.length === 1)
+    .map((run) => run[0]);
 }
 
 /** The collection's recorded value history (solid) and, when there is one,
  * the day-one preview of today's cards over the last 30 days (dashed and
  * labelled, never mistaken for the recorded line: PLAN §C4, owner Q5).
- * Draws only the API's points; nothing is interpolated. */
+ * Draws only the API's points; nothing is interpolated. A priced point that
+ * is not joined to a neighbour is drawn as a marker, so it stays visible. */
 export function CollectionHistoryChart({
   recorded,
   preview,
@@ -62,11 +88,11 @@ export function CollectionHistoryChart({
   previewLabel: string;
 }) {
   const series: Series[] = [
-    { points: preview, className: styles.previewLine },
-    { points: recorded, className: styles.recordedLine },
+    { points: preview, className: styles.previewLine, markerClassName: styles.previewPoint },
+    { points: recorded, className: styles.recordedLine, markerClassName: styles.recordedPoint },
   ].filter((s) => s.points.some((p) => p.value_jpy !== null));
   const all = series.flatMap((s) => s.points);
-  const priced = all.filter((p): p is HistoryPoint & { value_jpy: number } => p.value_jpy !== null);
+  const priced = all.filter((p): p is PricedPoint => p.value_jpy !== null);
   if (priced.length < 2) {
     return <p className={styles.chartEmpty}>The history chart starts once your cards have two days of prices.</p>;
   }
@@ -101,6 +127,18 @@ export function CollectionHistoryChart({
           {series.map((s) => (
             <path key={s.className} d={pathFor(s.points, x, y)} className={s.className} />
           ))}
+          {series.flatMap((s) =>
+            isolatedFor(s.points).map((point, i) => (
+              <circle
+                key={`${s.markerClassName}-${point.date}-${i}`}
+                cx={x(point.date).toFixed(1)}
+                cy={y(point.value_jpy).toFixed(1)}
+                r="4"
+                className={s.markerClassName}
+                data-isolated-point={s.markerClassName === styles.recordedPoint ? "recorded" : "preview"}
+              />
+            )),
+          )}
         </svg>
         <span className={styles.axisLow}>{yen(low)}</span>
       </div>

@@ -171,6 +171,18 @@
   opacity: 0.55;
 }
 
+/* Markers for priced points that are not joined to a neighbouring day. */
+.recordedPoint {
+  fill: #8dc9c4;
+  stroke: none;
+}
+
+.previewPoint {
+  fill: #c9b98f;
+  opacity: 0.55;
+  stroke: none;
+}
+
 .axisHigh,
 .axisLow {
   position: absolute;

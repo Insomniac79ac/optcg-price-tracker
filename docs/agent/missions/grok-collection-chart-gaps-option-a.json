@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "target": "staging",
-  "mission": "Web: break collection history chart line on missing dates, null values, recorded segment breaks and non-publishable steps (issue #381). Updates HistoryPoint in apps/web/src/lib/collection.ts to carry optional segment_number, step_publishable and step_reason; updates CollectionHistoryChart.tsx to sort points by calendar day and lift the SVG pen on null values, missing calendar dates, recorded segment_number changes and step_publishable === false; adds Vitest regression tests in CollectionHistoryChart.test.tsx and logs the change in docs/agent/PRODUCT_LOG.md. Web-only change; no API, collector or database change.",
+  "mission": "Web: break collection history chart line on missing dates, null values, recorded segment breaks and non-publishable steps (issue #381). Updates HistoryPoint in apps/web/src/lib/collection.ts to carry optional segment_number, step_publishable and step_reason; updates CollectionHistoryChart.tsx to sort points by calendar day and lift the SVG pen on null values, missing calendar dates, recorded segment_number changes and step_publishable === false; adds Vitest regression tests in CollectionHistoryChart.test.tsx and logs the change in docs/agent/PRODUCT_LOG.md. Web-only change; no API, collector or database change. Also draws a marker for each priced point that belongs to no line (a run of one point left by a gap, a segment break or a non-publishable step), including when recorded and preview each have one point on the same date, so no priced point is left invisible; marker colours are added in apps/web/src/components/collection/Collection.module.css.",
   "classification": "GREEN",
   "red_decisions": {
     "ambiguous_approval": false,
@@ -21,12 +21,13 @@
     {
       "files": [
         "apps/web/src/lib/collection.ts",
-        "apps/web/src/components/collection/CollectionHistoryChart.tsx"
+        "apps/web/src/components/collection/CollectionHistoryChart.tsx",
+        "apps/web/src/components/collection/Collection.module.css"
       ],
       "effects": [
         "application"
       ],
-      "reason": "Pass optional segment_number, step_publishable and step_reason through HistoryPoint and break the SVG path in CollectionHistoryChart on null values, missing calendar dates, segment_number changes and non-publishable steps instead of bridging gaps."
+      "reason": "Pass optional segment_number, step_publishable and step_reason through HistoryPoint and break the SVG path in CollectionHistoryChart on null values, missing calendar dates, segment_number changes and non-publishable steps instead of bridging gaps. Draws an isolated priced point (a run of one) as a circle marker in its series colour instead of leaving it invisible."
     },
     {
       "files": [
@@ -35,7 +36,7 @@
       "effects": [
         "tests"
       ],
-      "reason": "Vitest unit tests covering consecutive days, missing dates in recorded and preview series, explicit null values, recorded segment breaks, non-publishable steps, unsorted dates and empty states."
+      "reason": "Vitest unit tests covering consecutive days, missing dates in recorded and preview series, explicit null values, recorded segment breaks, non-publishable steps, unsorted dates and empty states, plus isolated points, segment boundaries with a single-point side, one point per series on the same date, and a singleton beside a valid line."
     },
     {
       "files": [
@@ -83,7 +84,8 @@
         "apps/web/src/components/collection/CollectionHistoryChart.tsx",
         "apps/web/src/components/collection/CollectionHistoryChart.test.tsx",
         "apps/web/src/lib/collection.ts",
-        "docs/agent/PRODUCT_LOG.md"
+        "docs/agent/PRODUCT_LOG.md",
+        "apps/web/src/components/collection/Collection.module.css"
       ],
       "observation_window": "This merge's staging delivery verify, including the signed-out website smoke."
     }
