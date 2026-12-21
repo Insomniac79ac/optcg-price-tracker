@@ -138,7 +138,13 @@ class ArchivedValue:
         return value if value is not None and value > 0 else None
 
 
-def load_day_values(db: Session, day: date, print_ids: Iterable[int]) -> dict[int, ArchivedValue]:
+def load_day_values(
+    db: Session,
+    day: date,
+    print_ids: Iterable[int],
+    *,
+    exclude_disagreed: bool = True,
+) -> dict[int, ArchivedValue]:
     """Archived values for these prints on one day.
 
     Same print eligibility as the Market Value adapter: active, verified,
@@ -173,11 +179,12 @@ def load_day_values(db: Session, day: date, print_ids: Iterable[int]) -> dict[in
     for row in rows:
         source_values = row.provenance.get("source_values") if isinstance(row.provenance, dict) else None
         contributors = eligible_contributor_set(source_values)
-        # A print whose sources disagree (stored range over 1.5x) is read as
-        # unpriced here, so the collection, watchlist, portfolio history and
-        # every total built from them leave it out like a missing price.
+        # By default, a print whose sources disagree (stored range over 1.5x) is
+        # read as unpriced so live collection, watchlist and preview totals
+        # leave it out like a missing price. Callers that write immutable daily
+        # history pass exclude_disagreed=False to stay on stored values.
         value = row.index_value_jpy
-        if bounds_sources_disagree(
+        if exclude_disagreed and bounds_sources_disagree(
             row.source_price_range_low_jpy, row.source_price_range_high_jpy
         ):
             value = None
