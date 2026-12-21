@@ -89,6 +89,12 @@ function MoverCard({ item, order }: { item: MarketValueMover; order: MarketValue
   </li>;
 }
 
+function emptyMoversMessage(order: MarketValueMoverOrder): string {
+  if (order === "gainers") return "No eligible gainers to show for the latest published step.";
+  if (order === "losers") return "No eligible losers to show for the latest published step.";
+  return "No eligible movers to show for the latest published step.";
+}
+
 export function MarketValueMoversSection({ releaseProductId, initial = null }: { releaseProductId: number | null; initial?: MarketValueMovers | null }) {
   const [order, setOrder] = useState<MarketValueMoverOrder>("gainers");
   const request = useCallback(() => fetchMarketValueMovers(releaseProductId, order), [releaseProductId, order]);
@@ -113,9 +119,7 @@ export function MarketValueMoversSection({ releaseProductId, initial = null }: {
             : <>Movement: {data.prior_date && <><time dateTime={data.prior_date}>{marketDate(data.prior_date)}</time> → </>}<time dateTime={data.step_date}>{marketDate(data.step_date)}</time></>}</p>}
         </div>
         {!data.available ? <div className={styles.empty}><h3>No published price movement yet</h3><p>Price coverage is still being built for {data.scope_kind === "release" ? "this release" : "this market"}.</p></div>
-          : data.total_ranked === 0 ? <div className={styles.empty}><p>{displayOrder === "impact" || data.panel.basket_delta_jpy === 0
-            ? "No cards moved in the latest published step."
-            : `No ${displayOrder} in the latest published step.`}</p></div>
+          : data.total_ranked === 0 || data.movers.length === 0 ? <div className={styles.empty}><p>{emptyMoversMessage(displayOrder)}</p></div>
           : <ul className={styles.movers}>{data.movers.map((item) => <MoverCard key={item.card_print_id} item={item} order={displayOrder} />)}</ul>}
       </>}
     </div>
@@ -138,7 +142,7 @@ export function MarketValueMostValuableSection({ releaseProductId, releaseCode, 
       <p className={styles.status} role="status">{busy ? data ? `Updating… Showing previous prices for ${data.release_code ?? "All One Piece"}.` : "Loading most valuable cards…" : ""}</p>
       {failed ? <LocalError retry={retry}>Most valuable cards could not be loaded.</LocalError> : data && <>
         <p className={styles.date}>Prices through <time dateTime={data.as_of}>{marketDate(data.as_of)}</time></p>
-        {data.total_eligible === 0 ? <div className={styles.empty}><p>No priced cards yet for this scope.</p></div>
+        {data.total_eligible === 0 || data.items.length === 0 ? <div className={styles.empty}><p>No eligible priced cards to show for this scope.</p></div>
           : <ul className={styles.valuable}>{data.items.map((item) => <li key={item.card_print_id}>
             <Link href={`/prints/${item.card_print_id}`} className={styles.card}>
               <PrintArtwork item={item} />
