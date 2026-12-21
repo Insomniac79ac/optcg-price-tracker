@@ -290,10 +290,14 @@ def plan_points(db: Session, day: date) -> list[PointDraft]:
     )
     prior_holdings = holdings_by_user(db, prior_cutoff) if prior_cutoff is not None else {}
     ids = {pid for held in holdings.values() for pid in held}
-    values = valuation.load_day_values(db, day, ids)
+    # Keep the daily history writer on stored values so immutable
+    # collection_value_points rows stay consistent across reruns and rollbacks.
+    values = valuation.load_day_values(db, day, ids, exclude_disagreed=False)
     prior_ids = ids | {pid for held in prior_holdings.values() for pid in held}
     prior_values = (
-        valuation.load_day_values(db, prior_day, prior_ids) if prior_cutoff is not None else {}
+        valuation.load_day_values(db, prior_day, prior_ids, exclude_disagreed=False)
+        if prior_cutoff is not None
+        else {}
     )
     previous = _previous_points(db, day)
     return [
