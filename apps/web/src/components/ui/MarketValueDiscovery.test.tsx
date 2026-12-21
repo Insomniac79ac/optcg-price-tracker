@@ -71,16 +71,41 @@ describe("daily Market Value movers", () => {
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
     view.rerender(<MarketValueMoversSection releaseProductId={181} />);
     await settled();
-    expect(screen.getByText("No cards moved in the latest published step.")).toBeInTheDocument();
+    expect(screen.getByText("No eligible gainers to show for the latest published step.")).toBeInTheDocument();
+    expect(screen.queryByText(/No cards moved/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/coverage/i)).not.toBeInTheDocument();
   });
 
-  it.each(["gainers", "losers"] as const)("does not call a non-flat basket flat when there are no %s", async (order) => {
-    apiGet.mockResolvedValue({ ...gainers, order, total_ranked: 0, returned: 0, movers: [], panel: { ...gainers.panel, basket_delta_jpy: order === "gainers" ? -3260 : 460 } });
+  it.each([
+    { order: "gainers" as const, basketDelta: -3260, expected: "No eligible gainers to show for the latest published step." },
+    { order: "gainers" as const, basketDelta: 0, expected: "No eligible gainers to show for the latest published step." },
+    { order: "losers" as const, basketDelta: 460, expected: "No eligible losers to show for the latest published step." },
+    { order: "losers" as const, basketDelta: 0, expected: "No eligible losers to show for the latest published step." },
+    { order: "impact" as const, basketDelta: 1850, expected: "No eligible movers to show for the latest published step." },
+    { order: "impact" as const, basketDelta: 0, expected: "No eligible movers to show for the latest published step." },
+  ])("shows neutral empty wording for $order when basket_delta_jpy is $basketDelta", async ({ order, basketDelta, expected }) => {
+    apiGet.mockResolvedValue({ ...gainers, order, total_ranked: 0, returned: 0, movers: [], panel: { ...gainers.panel, basket_delta_jpy: basketDelta } });
     render(<MarketValueMoversSection releaseProductId={null} />);
     await settled();
-    expect(screen.getByText(`No ${order} in the latest published step.`)).toBeInTheDocument();
-    expect(screen.queryByText("No cards moved in the latest published step.")).not.toBeInTheDocument();
+    expect(screen.getByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(/No cards moved/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+  });
+
+  it("updates neutral empty wording across tabs when no eligible movers remain", async () => {
+    apiGet
+      .mockResolvedValueOnce({ ...gainers, order: "gainers", total_ranked: 0, returned: 0, movers: [], panel: { ...gainers.panel, basket_delta_jpy: 900 } })
+      .mockResolvedValueOnce({ ...gainers, order: "losers", total_ranked: 0, returned: 0, movers: [], panel: { ...gainers.panel, basket_delta_jpy: 900 } })
+      .mockResolvedValueOnce({ ...gainers, order: "impact", total_ranked: 0, returned: 0, movers: [], panel: { ...gainers.panel, basket_delta_jpy: 900 } });
+    render(<MarketValueMoversSection releaseProductId={null} />);
+    await settled();
+    expect(screen.getByText("No eligible gainers to show for the latest published step.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Losers" }));
+    await settled();
+    expect(screen.getByText("No eligible losers to show for the latest published step.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Market impact" }));
+    await settled();
+    expect(screen.getByText("No eligible movers to show for the latest published step.")).toBeInTheDocument();
   });
 
   it("labels an older published step without claiming latest prices", async () => {
@@ -159,11 +184,12 @@ describe("snapshot-aligned most valuable prints", () => {
     expect(screen.getByRole("link", { name: "Browse all cards →" })).toHaveAttribute("href", "/cards?release_product_id=186");
   });
 
-  it("shows a clean unpriced state without a zero value or card skeletons", async () => {
+  it("shows neutral empty wording without a zero value or card skeletons when no eligible priced cards remain", async () => {
     apiGet.mockResolvedValue({ ...valuable, total_eligible: 0, items: [] });
     render(<MarketValueMostValuableSection releaseProductId={null} releaseCode={null} />);
     await settled("valuable-settled");
-    expect(screen.getByText("No priced cards yet for this scope.")).toBeInTheDocument();
+    expect(screen.getByText("No eligible priced cards to show for this scope.")).toBeInTheDocument();
+    expect(screen.queryByText(/No priced cards yet/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("¥0");
   });

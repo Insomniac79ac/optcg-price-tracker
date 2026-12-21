@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "mission": "Web: use accurate neutral empty-state wording on Market Value movers and most valuable rankings when no eligible movers or priced cards remain (issue #383). Updates apps/web/src/components/ui/MarketValueDiscovery.tsx to render neutral wording per mover order (gainers, losers, impact) and for most valuable cards without requiring new API fields, while keeping the unavailable coverage state (available: false) distinct. Updates and expands Vitest regression tests in apps/web/src/components/ui/MarketValueDiscovery.test.tsx. Web-only change; no API, collector or database change.",
+  "classification": "GREEN",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "apps/web/src/components/ui/MarketValueDiscovery.tsx"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "Render accurate neutral empty-state wording for Market Value movers (per order: gainers, losers, impact) and most valuable rankings when no eligible items remain, without claiming no cards moved or no cards are priced yet, while keeping unavailable coverage distinct."
+    },
+    {
+      "files": [
+        "apps/web/src/components/ui/MarketValueDiscovery.test.tsx"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Vitest unit tests covering neutral empty-state wording across gainers, losers and impact with both zero and nonzero basket_delta_jpy, tab switching across empty orders, unavailable coverage distinction, and empty most valuable rankings."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "GitHub Actions CI (frontend-build)",
+        "Vercel staging web build"
+      ],
+      "routes": [
+        "/analytics"
+      ],
+      "dependencies": [
+        "staging at 8f4a5381"
+      ],
+      "deployment_impact": "Vercel staging web rebuilds (about 5 minutes). No API, worker, collector or Railway deployment (changed_runtime_inputs is empty for snkrdunk and yuyutei), no migration, no fleet change.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 10
+    },
+    "recovery": {
+      "artifact": "8f4a5381410355eb482e83f55c3412ccba82b1cc",
+      "procedure": "Native revert PR of this merge with its own docs/agent/missions/<name>.json; Vercel rebuilds staging web.",
+      "trigger": "Vercel staging build fails, frontend-build fails on staging, or the /analytics rankings sections fail to render.",
+      "backup": "Not applicable: no schema or row change.",
+      "validation": [
+        "scripts/tests/test_staging_mission.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "frontend-build"
+      ],
+      "post_change": [
+        "apps/web/src/components/ui/MarketValueDiscovery.tsx",
+        "apps/web/src/components/ui/MarketValueDiscovery.test.tsx"
+      ],
+      "observation_window": "This merge's staging delivery verify, including the signed-out website smoke."
+    }
+  },
+  "diff_sha256": "0b154dd51a59cb7d351a7fd0ba8145fa97c320aa54fdc1401009e7d87b8633eb"
+}
