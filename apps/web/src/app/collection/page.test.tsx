@@ -129,7 +129,7 @@ describe("/collection (Collector v1 S7)", () => {
     expect(screen.getByText(/Prices as of 14 Oct/)).toBeInTheDocument();
     expect(screen.getByTestId("collection-coverage")).toHaveTextContent("Priced: 3 of 5 cards (60%)");
     expect(screen.getByText(/never counted as ¥0/)).toBeInTheDocument();
-    expect(loadCollectionPage).toHaveBeenCalledWith({ sub: "google-123", email: "nami@example.com", name: "Nami" });
+    expect(loadCollectionPage).toHaveBeenCalledWith({ sub: "google-123", email: "nami@example.com", name: "Nami" }, "7d");
   });
 
   it("keeps the PLAN order: chips, history, moved, by set, cards, paid, needs a version", async () => {
@@ -324,5 +324,33 @@ describe("/collection (Collector v1 S7)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Yes, remove it" }));
     await waitFor(() => expect(refresh).toHaveBeenCalled());
     expect(fetchMock).toHaveBeenCalledWith("/api/me/collection/2", expect.objectContaining({ method: "DELETE" }));
+  });
+
+  it("passes the selected window to loadCollectionPage and handles null preview on unselected or selected windows", async () => {
+    authMock.mockResolvedValueOnce(COLLECTOR);
+    const unselected = { ...valueFor("7d", true), preview: null };
+    const selected = valueFor("30d", true);
+    const unselectedAll = { ...valueFor("all", true), preview: null };
+    loadCollectionPage.mockResolvedValueOnce(
+      okPage({ values: { "7d": unselected, "30d": selected, all: unselectedAll } }),
+    );
+    readPrint.mockResolvedValue(null);
+    await renderPage("30d");
+
+    expect(loadCollectionPage).toHaveBeenCalledWith(
+      { sub: "google-123", email: "nami@example.com", name: "Nami" },
+      "30d",
+    );
+
+    authMock.mockResolvedValueOnce(COLLECTOR);
+    loadCollectionPage.mockResolvedValueOnce(
+      okPage({ values: { all: { ...valueFor("all", true), preview: null } } }),
+    );
+    readPrint.mockResolvedValue(null);
+    await renderPage("all");
+    expect(loadCollectionPage).toHaveBeenLastCalledWith(
+      { sub: "google-123", email: "nami@example.com", name: "Nami" },
+      "all",
+    );
   });
 });

@@ -240,7 +240,7 @@ class CollectionValueOut(BaseModel):
     by_release: list[ReleaseShareOut]
     paid: PaidOut
     history: HistoryOut
-    preview: PreviewOut
+    preview: PreviewOut | None = None
 
 
 class WatchlistEntryCreateIn(BaseModel):

@@ -58,7 +58,10 @@ async function getMe<T>(path: string, step: string, token: string): Promise<T> {
  * short-lived token (the browser never holds it). Never throws: the page
  * renders a plain state instead. Failures are logged by status and error
  * class only (logAccountUpstreamFailure). */
-export async function loadCollectionPage(identity: CollectorIdentity): Promise<CollectionPage> {
+export async function loadCollectionPage(
+  identity: CollectorIdentity,
+  selectedWindow: CollectionWindow = "7d",
+): Promise<CollectionPage> {
   let token: string;
   try {
     token = await mintApiToken(identity);
@@ -68,11 +71,13 @@ export async function loadCollectionPage(identity: CollectorIdentity): Promise<C
   }
 
   const values = Promise.all(
-    COLLECTION_WINDOWS.map((window) =>
-      getMe<CollectionValue>(`collection/value?window=${window}`, `GET /me/collection/value ${window}`, token).catch(
-        () => null,
-      ),
-    ),
+    COLLECTION_WINDOWS.map((window) => {
+      const path =
+        window === selectedWindow
+          ? `collection/value?window=${window}`
+          : `collection/value?window=${window}&include_preview=false`;
+      return getMe<CollectionValue>(path, `GET /me/collection/value ${window}`, token).catch(() => null);
+    }),
   );
   try {
     const collection = await getMe<CollectionResponse>("collection", "GET /me/collection", token);

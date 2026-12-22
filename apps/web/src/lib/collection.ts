@@ -128,7 +128,7 @@ export interface CollectionValue {
   by_release: ReleaseShare[];
   paid: PaidSummary;
   history: { change: RecordedChange; points: HistoryPoint[] };
-  preview: { label: string; change: RecordedChange; points: HistoryPoint[] };
+  preview: { label: string; change: RecordedChange; points: HistoryPoint[] } | null;
 }
 
 const REASONS: Record<string, string> = {

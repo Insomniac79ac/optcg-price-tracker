@@ -64,7 +64,7 @@ export default async function CollectionPage({ searchParams }: { searchParams: P
     );
   }
 
-  const data = await loadCollectionPage(identity);
+  const data = await loadCollectionPage(identity, window);
   if (data.state !== "ok") {
     return (
       <Frame>
@@ -124,8 +124,8 @@ export default async function CollectionPage({ searchParams }: { searchParams: P
         <div className={styles.panel}>
           <CollectionHistoryChart
             recorded={value?.history.points ?? []}
-            preview={value?.preview.points ?? []}
-            previewLabel={value?.preview.label ?? "Preview"}
+            preview={value?.preview?.points ?? []}
+            previewLabel={value?.preview?.label ?? "Preview"}
           />
         </div>
       </section>
