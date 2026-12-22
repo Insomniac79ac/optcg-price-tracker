@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "mission": "Read-only diagnostic yuyu-class-b-six-bucket (issue #389): every Yuyu-Tei class B print across the fleet, split into six mutually exclusive buckets (b1_exact_pending, b2_ambiguous_identity, b3_capture_intent, b4_non_approved_mapping, b5_other_category_candidate, b6_unresolved). Nine SELECT/WITH statements: class_totals, bucket_totals, bucket_by_release_group, release_detail, detail_partition_totals, detail_null_release, detail_prb01, detail_prb02, detail_coded_other. Uncoded releases are labelled unknown release match, never other category. Detail statements are limited to 499 rows and carry their pre-limit totals. No schema change, no row written, no source request, no collector upload, no workflow edit (the diagnostic input is a typed name since #300).",
+  "target": "staging",
+  "classification": "GREEN",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "scripts/diagnostics/yuyu-class-b-six-bucket.sql"
+      ],
+      "effects": [
+        "state_observation"
+      ],
+      "reason": "New read-only diagnostic file with nine SELECT/WITH statements over catalogue tables and Yuyu-Tei mapping, proposal, candidate and discovery work tables. Reads no user, account, session or token table."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "ops-readonly db-diagnostic"
+      ],
+      "routes": [
+        "Read-only staging Postgres session (default_transaction_read_only=on)"
+      ],
+      "dependencies": [
+        "staging at 29d0cd67 (#388 merge)"
+      ],
+      "deployment_impact": "A new read-only report. No collector upload, no schema change, no workflow change. No Railway service rebuilds and no collector rolls: the changed paths are outside services/api/**. Merging to staging triggers a Vercel staging web deployment even though no apps/web files change.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 2
+    },
+    "recovery": {
+      "artifact": "29d0cd6777137cc8350ac93ebb2b1697ae760554",
+      "procedure": "Native revert PR with its own mission file.",
+      "trigger": "The first ops-readonly db-diagnostic yuyu-class-b-six-bucket run after merge (the baseline window is that one run) has status other than ok, a statement errors, or its result lacks any of the nine sections class_totals, bucket_totals, bucket_by_release_group, release_detail, detail_partition_totals, detail_null_release, detail_prb01, detail_prb02, detail_coded_other.",
+      "backup": "Not applicable: no schema change and no row written.",
+      "validation": [
+        "scripts/tests/test_ops_diagnostic_denylist.py",
+        "scripts/tests/test_staging_mission.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "scripts/diagnostics/yuyu-class-b-six-bucket.sql"
+      ],
+      "observation_window": "The first ops-readonly db-diagnostic yuyu-class-b-six-bucket run after merge, dispatched at most once and only on the owner's go."
+    }
+  },
+  "diff_sha256": "48bd26409481bd91856dcd90432d393a1cfdcd2cfc554e0b152f5ee20f1f1e56"
+}
