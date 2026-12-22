@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "mission": "Read-only diagnostic yuyu-d2-b1-exact-pending-80 (issue #391): the 80 Yuyu-Tei b1 exact pending prints of the fleet-wide six-bucket diagnostic (run 51019730334), read one by one, with a reconciliation of the original 80 print IDs against the current b1 set (still present, departed, newly added), listing version, release identity, preliminary approval checks, duplicate claims, existing mappings and stored price observations. Six SELECT/WITH statements: b1_summary, b1_reconcile, b1_prints, b1_proposals, b1_code_candidates, b1_price_observations. Detail statements are limited to 499 rows and carry their pre-limit totals; every statement has a deterministic ORDER BY; approval checks are labelled preliminary; exported raw titles and URLs are minimized. No schema change, no row written, no source request, no collector upload, no workflow edit (the diagnostic input is a typed name since #300).",
+  "target": "staging",
+  "classification": "GREEN",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "scripts/diagnostics/yuyu-d2-b1-exact-pending-80.sql"
+      ],
+      "effects": [
+        "state_observation"
+      ],
+      "reason": "New read-only diagnostic file with six SELECT/WITH statements over catalogue tables, price observations, snapshots and Yuyu-Tei mapping, proposal, candidate and discovery work tables. Reads no user, account, session or token table."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "ops-readonly db-diagnostic"
+      ],
+      "routes": [
+        "Read-only staging Postgres session (default_transaction_read_only=on)"
+      ],
+      "dependencies": [
+        "staging at a9f05535 (#390 merge)"
+      ],
+      "deployment_impact": "A new read-only report. No collector upload, no schema change, no workflow change. No Railway service rebuilds and no collector rolls: the changed paths are outside services/api/**. Merging to staging triggers a Vercel staging web deployment even though no apps/web files change.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 2
+    },
+    "recovery": {
+      "artifact": "a9f055358e6e44adb1373115ca266c9dcab4d758",
+      "procedure": "Native revert PR with its own mission file.",
+      "trigger": "The first ops-readonly db-diagnostic yuyu-d2-b1-exact-pending-80 run after merge (the baseline window is that one run) has status other than ok, a statement errors, or its result lacks any of the six sections b1_summary, b1_reconcile, b1_prints, b1_proposals, b1_code_candidates, b1_price_observations.",
+      "backup": "Not applicable: no schema change and no row written.",
+      "validation": [
+        "scripts/tests/test_ops_diagnostic_denylist.py",
+        "scripts/tests/test_staging_mission.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "scripts/diagnostics/yuyu-d2-b1-exact-pending-80.sql"
+      ],
+      "observation_window": "The first ops-readonly db-diagnostic yuyu-d2-b1-exact-pending-80 run after merge, dispatched at most once and only on the owner's go."
+    }
+  },
+  "diff_sha256": "4e1d3aa8e14176765653b5884335ef93331b5edb42489471a636c5c3e7df86a5"
+}
