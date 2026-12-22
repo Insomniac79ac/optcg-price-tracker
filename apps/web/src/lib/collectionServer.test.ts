@@ -33,13 +33,42 @@ describe("loadCollectionPage", () => {
     expect(mintApiToken).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls.map(([url]) => url).sort()).toEqual([
       "http://api.test/me/collection",
-      "http://api.test/me/collection/value?window=30d",
+      "http://api.test/me/collection/value?window=30d&include_preview=false",
       "http://api.test/me/collection/value?window=7d",
-      "http://api.test/me/collection/value?window=all",
+      "http://api.test/me/collection/value?window=all&include_preview=false",
     ]);
     for (const [, init] of fetchMock.mock.calls as unknown as [string, RequestInit][]) {
       expect(init.headers).toEqual({ Authorization: `Bearer ${TOKEN}` });
       expect(init.cache).toBe("no-store");
+    }
+  });
+
+
+  it("requests preview only for the selected window", async () => {
+    for (const selected of ["7d", "30d", "all"] as const) {
+      mintApiToken.mockResolvedValueOnce(TOKEN);
+      const fetchMock = vi.fn(async (url: string) =>
+        String(url).endsWith("/me/collection")
+          ? json({ entries: [] })
+          : json({ window: new URL(url).searchParams.get("window") }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const page = await loadCollectionPage(IDENTITY, selected);
+      expect(page.state).toBe("ok");
+
+      const valueUrls = fetchMock.mock.calls
+        .map(([url]) => String(url))
+        .filter((url) => url.includes("/me/collection/value"))
+        .sort();
+      const expected = (["30d", "7d", "all"] as const)
+        .map((w) =>
+          w === selected
+            ? `http://api.test/me/collection/value?window=${w}`
+            : `http://api.test/me/collection/value?window=${w}&include_preview=false`,
+        )
+        .sort();
+      expect(valueUrls).toEqual(expected);
     }
   });
 

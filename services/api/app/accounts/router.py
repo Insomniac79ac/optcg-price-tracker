@@ -244,6 +244,7 @@ def remove_from_collection(
 def get_collection_value(
     response: Response,
     window: Literal["7d", "30d", "all"] = Query(default="7d"),
+    include_preview: bool = Query(default=True),
     user: User = Depends(require_current_user),
     db: Session = Depends(get_db),
 ):
@@ -301,17 +302,21 @@ def get_collection_value(
             change_pct=paid.change_pct,
         ),
         history=_history(points, window, as_of),
-        preview=_preview(
-            value_history.preview(
-                db,
-                current_held={
-                    entry.card_print_id: entry.quantity
-                    for entry in entries
-                    if entry.card_print_id is not None
-                },
-                as_of=as_of,
-                dates=dates,
+        preview=(
+            _preview(
+                value_history.preview(
+                    db,
+                    current_held={
+                        entry.card_print_id: entry.quantity
+                        for entry in entries
+                        if entry.card_print_id is not None
+                    },
+                    as_of=as_of,
+                    dates=dates,
+                )
             )
+            if include_preview
+            else None
         ),
     )
 

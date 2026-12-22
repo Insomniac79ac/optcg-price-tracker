@@ -624,3 +624,53 @@ def test_value_endpoint_with_no_cards_or_prices(client, db_session, enabled):
     assert body["history"]["change"]["reason"] == "no_prices_yet"
     assert body["preview"]["change"]["reason"] == "no_prices_yet"
     assert body["preview"]["points"] == []
+
+
+def test_value_endpoint_skips_preview_when_include_preview_is_false(
+    client, db_session, enabled, prints, monkeypatch
+):
+    A = prints["A"]
+    hold(db_session, TEST_USER_ID, A, 2, cutoff(day(0)) - timedelta(hours=1))
+    for n in range(10):
+        close_day(db_session, day(n), {A: 1000 + 10 * n})
+        if n >= 7:
+            run(db_session, day(n))
+    valuation.clear_receipt_cache()
+
+    baseline = client.get("/me/collection/value", params={"window": "7d"}).json()
+    assert baseline["preview"] is not None
+    assert len(baseline["preview"]["points"]) == 10
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("value_history.preview should not be called when include_preview=false")
+
+    monkeypatch.setattr(value_history, "preview", fail_if_called)
+
+    skipped = client.get(
+        "/me/collection/value", params={"window": "7d", "include_preview": "false"}
+    ).json()
+    assert skipped["preview"] is None
+    for key in ("as_of", "window", "summary", "movers", "cards", "by_release", "paid", "history"):
+        assert skipped[key] == baseline[key]
+
+
+def test_value_endpoint_preview_default_is_unchanged_and_identical_across_windows(
+    client, db_session, enabled, prints
+):
+    A = prints["A"]
+    hold(db_session, TEST_USER_ID, A, 1, cutoff(day(0)) - timedelta(hours=1))
+    for n in range(10):
+        close_day(db_session, day(n), {A: 1000 + 25 * n})
+    valuation.clear_receipt_cache()
+
+    default_7d = client.get("/me/collection/value", params={"window": "7d"}).json()
+    explicit_7d = client.get(
+        "/me/collection/value", params={"window": "7d", "include_preview": "true"}
+    ).json()
+    default_30d = client.get("/me/collection/value", params={"window": "30d"}).json()
+    default_all = client.get("/me/collection/value", params={"window": "all"}).json()
+
+    assert default_7d["preview"] is not None
+    assert explicit_7d["preview"] == default_7d["preview"]
+    assert default_30d["preview"] == default_7d["preview"]
+    assert default_all["preview"] == default_7d["preview"]
