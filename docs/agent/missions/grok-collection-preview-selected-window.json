@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "target": "staging",
+  "mission": "API + Web: compute portfolio preview on GET /me/collection/value only for the selected collection window while preserving the default include_preview=true API behaviour (issue #385). Adds optional include_preview query parameter (default true) in services/api/app/accounts/router.py and nullable preview in services/api/app/accounts/schemas.py; updates apps/web/src/lib/collection.ts, collectionServer.ts and apps/web/src/app/collection/page.tsx so unselected windows pass include_preview=false while the selected window keeps the default preview. Adds API and web regression tests. No migration, no collector runtime input change.",
+  "classification": "GREEN",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "services/api/app/accounts/router.py",
+        "services/api/app/accounts/schemas.py"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "Add optional include_preview query parameter (default true) on GET /me/collection/value so callers can skip value_history.preview() when preview is not displayed, returning preview: null while preserving default API responses."
+    },
+    {
+      "files": [
+        "services/api/tests/test_collection_value_history.py"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "API regression tests verifying include_preview=false skips value_history.preview() and leaves all other response fields unchanged, while default and include_preview=true remain unchanged and identical across 7d, 30d and all."
+    },
+    {
+      "files": [
+        "apps/web/src/lib/collection.ts",
+        "apps/web/src/lib/collectionServer.ts",
+        "apps/web/src/app/collection/page.tsx"
+      ],
+      "effects": [
+        "application"
+      ],
+      "reason": "Pass the selected collection window into loadCollectionPage so only the selected window requests the default preview while unselected windows pass include_preview=false, and handle nullable preview safely in CollectionPage."
+    },
+    {
+      "files": [
+        "apps/web/src/lib/collectionServer.test.ts",
+        "apps/web/src/app/collection/page.test.tsx"
+      ],
+      "effects": [
+        "tests"
+      ],
+      "reason": "Web unit tests verifying loadCollectionPage requests preview only for the selected window across 7d, 30d and all, and CollectionPage passes the selected window and handles null preview safely."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "GitHub Actions CI (backend-tests, frontend-build)",
+        "Vercel staging web build",
+        "Railway services watching services/api/** (optcg-price-tracker, market-index-snapshot, official-images-mirror)"
+      ],
+      "routes": [
+        "/me/collection/value",
+        "/collection"
+      ],
+      "dependencies": [
+        "staging at 6d095ed0"
+      ],
+      "deployment_impact": "Rebuilds Vercel staging web (about 5 minutes) and the three Railway services watching services/api/** (optcg-price-tracker, market-index-snapshot, official-images-mirror; about 10 minutes). No collector deployment (changed_runtime_inputs is empty for snkrdunk and yuyutei), no migration, no fleet change.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 15
+    },
+    "recovery": {
+      "artifact": "6d095ed02d86d3589c8ea258e778d8d74ace14ba",
+      "procedure": "Native revert PR of this merge with its own docs/agent/missions/<name>.json; Vercel rebuilds staging web and Railway rebuilds the three services watching services/api/**. Because include_preview defaults to true and unknown query parameters are ignored by FastAPI, intermediate rolling deploy states between web and API remain compatible in both directions.",
+      "trigger": "Vercel staging build fails, Railway staging API deploy fails, backend-tests or frontend-build fails on staging, or GET /me/collection/value or /collection errors.",
+      "backup": "Not applicable: no schema or row change.",
+      "validation": [
+        "scripts/tests/test_staging_mission.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "backend-tests",
+        "frontend-build"
+      ],
+      "post_change": [
+        "services/api/app/accounts/router.py",
+        "services/api/app/accounts/schemas.py",
+        "services/api/tests/test_collection_value_history.py",
+        "apps/web/src/lib/collection.ts",
+        "apps/web/src/lib/collectionServer.ts",
+        "apps/web/src/lib/collectionServer.test.ts",
+        "apps/web/src/app/collection/page.tsx",
+        "apps/web/src/app/collection/page.test.tsx"
+      ],
+      "observation_window": "This merge's staging delivery verify, including API /health check and signed-out website smoke."
+    }
+  },
+  "diff_sha256": "f507ee2eebe232db72a191fd1ccef9544b291e2335585349647d76c4c7a4e106"
+}
