@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -57,7 +58,7 @@ import {
   type PrintMarketIndex,
   type PrintMarketIndexSourceValue,
   type PrintUiModel,
-  toPrintUiModel,
+  missingEnglishNameTitle, toPrintUiModel,
 } from "@/lib/prints";
 import { describeSourceEvidence } from "@/lib/sourceEvidence";
 import { useCollectorShelf, type CollectorShelf } from "@/lib/collectorShelf";
@@ -392,25 +393,52 @@ function CardStage({ print }: { print: PrintUiModel }) {
  * made-up word - the rest of its identity renders unchanged.
  */
 function Identity({ print }: { print: PrintUiModel }) {
+  const noEnglish = missingEnglishNameTitle(print);
   return (
     <header>
-      <div className={styles.codes}>
-        <span className="mono">{print.cardCode}</span>
-        {print.rarityTerm && <RarityTermBadge term={print.rarityTerm} />}
-        {print.specialPrint && <SpecialPrintBadge term={print.specialPrint} />}
-        {print.unknownRarityToken && <UnknownRarityBadge token={print.unknownRarityToken} />}
-        {print.printingType && (
-          <span className={styles.treatment} title={`${print.printingType.label} — ${print.printingType.definition}`}>
-            {print.printingType.label}
-          </span>
-        )}
-      </div>
-      <h1>{print.displayName}</h1>
+      {(!noEnglish || print.printingType || (print.specialPrint && print.rarityTerm)) && (
+        <div className={styles.codes}>
+          {!noEnglish && <span className="mono">{print.cardCode}</span>}
+          {!noEnglish && print.rarityTerm && <RarityTermBadge term={print.rarityTerm} />}
+          {print.specialPrint && (!noEnglish || print.rarityTerm) && <SpecialPrintBadge term={print.specialPrint} />}
+          {!noEnglish && print.unknownRarityToken && <UnknownRarityBadge token={print.unknownRarityToken} />}
+          {print.printingType && (
+            <span className={styles.treatment} title={`${print.printingType.label} — ${print.printingType.definition}`}>
+              {print.printingType.label}
+            </span>
+          )}
+        </div>
+      )}
+      <h1>{noEnglish ? noEnglish.title : print.displayName}</h1>
+      {noEnglish && print.nameJp && <p className={styles.japaneseName} lang="ja">{print.nameJp}</p>}
+      <CompactPrice print={print} />
       <div className={styles.secondaryIdentity}>
-        {print.nameJp && print.nameJp !== print.displayName && <span lang="ja">{print.nameJp}</span>}
+        {!noEnglish && print.nameJp && print.nameJp !== print.displayName && <span lang="ja">{print.nameJp}</span>}
         {print.releaseCode && <span>Found in <span className="mono">{print.releaseCode}</span></span>}
       </div>
     </header>
+  );
+}
+
+/** The current price, or why there is none, directly under the name on narrow
+ * screens. Same backend fields and rules as "Current prices" below: nothing is
+ * computed here, and disagreeing sources show no figure. */
+function CompactPrice({ print }: { print: PrintUiModel }) {
+  // Same breakpoint as the single-column layout in PrintDetail.module.css.
+  const narrow = useMediaQuery("(max-width: 1023px)");
+  if (!narrow) return null;
+  return (
+    <div className={styles.compactPrice} data-testid="compact-price">
+      <span className={styles.compactPriceLabel}>Current Market Value</span>
+      {print.marketIndex.sources_disagree === true ? (
+        <div>
+          <div className="text-sm font-semibold text-text-primary">Sources disagree</div>
+          <p className="mt-0.5 text-[11px] leading-snug text-text-secondary">No single price shown. See each source price below.</p>
+        </div>
+      ) : (
+        <MarketIndexValue index={print.marketIndex} size="md" tone="gold" showCoverage />
+      )}
+    </div>
   );
 }
 

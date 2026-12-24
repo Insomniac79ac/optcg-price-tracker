@@ -16,7 +16,7 @@ import { facetLabel, PrintCatalogueSortControl, PrintCatalogueToolbar } from "@/
 import { ReleaseNavigation } from "@/components/ui/ReleaseNavigation";
 import { usePublicResource } from "@/hooks/usePublicResource";
 import { useProgressiveCatalogue } from "@/hooks/useProgressiveCatalogue";
-import { buildCatalogueQuery, catalogueParams, EMPTY_PRINT_FILTERS, hasActivePrintFilters, parseCatalogueState, resolveLegacyRelease, type PrintCatalogueFilters } from "@/lib/catalogueState";
+import { buildCatalogueQuery, catalogueParams, clearPrintFilters, hasActivePrintFilters, parseCatalogueState, resolveLegacyRelease, type PrintCatalogueFilters } from "@/lib/catalogueState";
 import { toPrintUiModel, printsNeedingArtOrdinal, type PrintCatalogueList } from "@/lib/prints";
 import { fetchReleases, releaseLabel, type ReleaseCatalogueList, type ReleaseCatalogueItem } from "@/lib/releases";
 import styles from "./CardsAtlas.module.css";
@@ -80,12 +80,15 @@ function CatalogueView({ seed, query, filters, offset, releases, releaseStatus, 
             <div className={styles.catalogueMeta}><h2 className={`atlas-chapter-title ${styles.catalogueTitle}`}>Exact card variants</h2>
               {total !== null && <p className={styles.catalogueCount}>{total.toLocaleString()} {total === 1 ? 'entry' : 'entries'} in this view</p>}
             </div>
-            <PrintCatalogueSortControl value={filters.sort} onChange={(sort) => navigate({ ...filters, sort })} />
+            {/* Below 64rem the sort control lives in the Filters sheet. */}
+            <div className="hidden lg:block">
+              <PrintCatalogueSortControl value={filters.sort} onChange={(sort) => navigate({ ...filters, sort })} />
+            </div>
           </div>
           {hasActivePrintFilters(filters) && <ActiveFilterChips filters={filters} releases={releases} onChange={navigate} />}
           {status === 'loading' && <CardGridSkeleton count={24} />}
           {status === 'error' && <ErrorState tone="collector" action={<button type="button" className={styles.retryLink} onClick={retry}>Retry catalogue</button>}>Card prices could not be loaded.</ErrorState>}
-          {status === 'ready' && prints.length === 0 && <CollectorEmptyState title="No card variants found" action={<button type="button" className={styles.retryLink} onClick={() => navigate(EMPTY_PRINT_FILTERS)}>Clear all</button>}>Adjust the release, rarity, treatment or search to continue browsing.</CollectorEmptyState>}
+          {status === 'ready' && prints.length === 0 && <CollectorEmptyState title="No card variants found" action={<button type="button" className={styles.retryLink} onClick={() => navigate(clearPrintFilters(filters))}>Clear all</button>}>Adjust the release, rarity, treatment or search to continue browsing.</CollectorEmptyState>}
           {status === 'ready' && prints.length > 0 && <>
             <CardGrid>{prints.map((print) => <PrintCardTile key={print.cardPrintId} print={print} showArtOrdinal={ordinalNeeded.has(print.cardPrintId)} />)}</CardGrid>
             <div className={styles.progress}>
@@ -111,6 +114,6 @@ function ActiveFilterChips({ filters, releases, onChange }: {
   ];
   return <div className={styles.activeRow} aria-label="Active catalogue filters">
     {chips.map((chip) => <button key={chip.key} type="button" onClick={chip.remove} aria-label={`Remove ${chip.label.toLowerCase()} filter ${chip.value}`} className={styles.activeChip}>{chip.label}: <strong>{chip.value}</strong><span aria-hidden="true">×</span></button>)}
-    <button type="button" className={styles.clearAll} onClick={() => onChange(EMPTY_PRINT_FILTERS)}>Clear all</button>
+    <button type="button" className={styles.clearAll} onClick={() => onChange(clearPrintFilters(filters))}>Clear all</button>
   </div>;
 }

@@ -14,6 +14,7 @@ import { CardImageFrame } from "@/components/ui/CardImageFrame";
 import { toPrintUiModel } from "@/lib/prints";
 import { HomeSetMovers } from "@/components/ui/HomeSetMovers";
 import type { MarketValueReleases } from "@/lib/marketValue";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { usePublicResource } from "@/hooks/usePublicResource";
 import { fetchHeroCatalogue, fetchRecentFinds, homeHeroPrints, rotateRecentFinds, utcDayKey } from "@/lib/homeDiscovery";
 
@@ -27,6 +28,8 @@ export default function HomePage({ initialSets = null }: { initialSets?: MarketV
   const hero = usePublicResource(loadHero);
   const recent = usePublicResource(loadRecent);
   const preview = hero.data ?? [];
+  // Same breakpoint as the stacked hero in Home.module.css.
+  const narrow = useMediaQuery("(max-width: 767px)");
   return (
     <div className={styles.root}>
       <AppHeader pathnameHint="/" />
@@ -37,14 +40,20 @@ export default function HomePage({ initialSets = null }: { initialSets?: MarketV
               <div className={styles.intro}>
                 <p className={styles.kicker}>One Piece card prices · JPY</p>
                 <h1 id="home-title">Know your cards. <span>Know the market.</span></h1>
+                {/* Narrow screens: a slim strip of the featured art in place of the fan. */}
+                {(hero.status === "loading" || (narrow && preview.length > 0)) && <div className={styles.artStrip} role="group" aria-label="Featured card art">
+                  {narrow && preview.map((print) => <Link key={print.cardPrintId} href={`/prints/${print.cardPrintId}`} prefetch={false} aria-label={`Preview ${print.displayName}, ${print.cardCode}, ${print.printingType?.label ?? "card variant"}`}>
+                    <CardImageFrame imageUrl={print.imageUrl} alt="" cardCode={print.cardCode} rarity={print.rarity} geometry={print.imageGeometry} size="full" />
+                  </Link>)}
+                </div>}
                 <p className={styles.supporting}>Track card prices, collection value and the One Piece market.</p>
                 <HomeCardSearch />
-                <div className={styles.intentLinks}><Link href="/cards">See prices</Link><Link href="/analytics">View market</Link><Link href="/collection">My collection</Link></div>
+                <div className={styles.intentLinks}><Link href="/analytics">View market</Link><Link href="/collection">My collection</Link></div>
               </div>
-              {hero.status === "loading" && <div className={styles.heroPlaceholder} role="status" aria-label="Loading featured card variants"><div /><div /><div /></div>}
+              {hero.status === "loading" && <div className={`${styles.heroPlaceholder} ${styles.heroLoading}`} role="status" aria-label="Loading featured card variants"><div /><div /><div /></div>}
               {hero.status === "error" && <div className={styles.heroPlaceholder}><p>Featured card variants are unavailable. <button type="button" className={LINK_CLASS} onClick={hero.retry}>Retry featured card variants</button></p></div>}
               {hero.status === "ready" && preview.length === 0 && <div className={styles.heroPlaceholder}><p>Featured artwork is not available yet. Search for a card by name or code.</p></div>}
-              {preview.length > 0 && <div className={styles.fan} data-count={preview.length} aria-label="Featured SR, SP and Parallel card variants">
+              {!narrow && preview.length > 0 && <div className={styles.fan} data-count={preview.length} aria-label="Featured SR, SP and Parallel card variants">
                 {preview.map((print) => <Link key={print.cardPrintId} href={`/prints/${print.cardPrintId}`} prefetch={false} aria-label={`Preview ${print.displayName}, ${print.cardCode}, ${print.printingType?.label ?? "card variant"}`}>
                   <CardImageFrame imageUrl={print.imageUrl} alt="" cardCode={print.cardCode} rarity={print.rarity} geometry={print.imageGeometry} size="full" />
                 </Link>)}

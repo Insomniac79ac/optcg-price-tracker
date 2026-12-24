@@ -463,6 +463,15 @@ function rarityFacts(item: PrintCatalogueItem | PrintDetail): {
   };
 }
 
+/** Heading for a print with no English name: card code and rarity, with the
+ * Japanese name shown underneath by the caller. Null when there is an English
+ * name. `rarityLabel` is the rarity used, so the caller does not repeat it. */
+export function missingEnglishNameTitle(print: Pick<PrintUiModel, "nameEn" | "cardCode" | "rarityTerm" | "specialPrint" | "unknownRarityToken">): { title: string; rarityLabel: string | null } | null {
+  if (print.nameEn?.trim()) return null;
+  const rarityLabel = print.rarityTerm?.label ?? print.specialPrint?.label ?? print.unknownRarityToken ?? null;
+  return { title: [print.cardCode, rarityLabel].filter(Boolean).join(" · "), rarityLabel };
+}
+
 export function toPrintUiModel(item: PrintCatalogueItem | PrintDetail): PrintUiModel {
   const index = item.market_index;
   const contributingSources = index.source_values
