@@ -3,7 +3,7 @@ import Link from "next/link";
 import { RarityTermBadge, SpecialPrintBadge, UnknownRarityBadge } from "@/components/RarityBadge";
 import { formatJpy } from "@/lib/format";
 import { releaseLabelEnglish } from "@/lib/releaseNames";
-import { type PrintUiModel, sourceDisplayName } from "@/lib/prints";
+import { missingEnglishNameTitle, type PrintUiModel, sourceDisplayName } from "@/lib/prints";
 import {
   describeUnavailableSource,
   isUnavailableSourceValue,
@@ -74,12 +74,18 @@ export function PrintCardTile({
   // Rarity, special print and printing are three different facts, so the
   // accessible name says all three in the order the badges below read - never
   // the raw token, and never one standing in for another.
+  const noEnglish = missingEnglishNameTitle(print);
+  const japaneseName = print.nameJp && (noEnglish || print.nameJp !== print.displayName) ? print.nameJp : null;
+  // The heading already states the rarity when there is no English name.
+  const showRarityTerm = print.rarityTerm && !noEnglish;
+  const showSpecialPrint = print.specialPrint && !(noEnglish && !print.rarityTerm);
+  const showUnknownRarity = print.unknownRarityToken && !(noEnglish && !print.rarityTerm && !print.specialPrint);
   const accessibleName = [
-    print.displayName,
-    print.cardCode,
+    ...(noEnglish ? [print.cardCode] : [print.displayName, print.cardCode]),
     print.rarityTerm?.label,
     print.specialPrint?.label,
     print.unknownRarityToken,
+    noEnglish ? print.nameJp : null,
     printingType?.label,
     artOrdinal,
     print.releaseCode || print.releaseProductId ? `found in ${releaseLabelEnglish(print.releaseCode)}` : null,
@@ -125,26 +131,25 @@ export function PrintCardTile({
         {/* 14px semibold off-white - the same step as the rest of the app's
             body text, but the only semibold thing above the price, so the
             name is what a collector reads first after the artwork. */}
-        <span className="truncate text-sm font-semibold leading-snug text-text-primary">
-          {print.displayName}
+        <span className={`${noEnglish ? "" : "truncate "}text-sm font-semibold leading-snug text-text-primary`}>
+          {noEnglish ? noEnglish.title : print.displayName}
         </span>
 
         {/* The Japanese name is kept where it adds something: the English name
-            is now the display name for almost every card, so the JP line is
-            the collector's link back to what is printed on the card itself.
-            Suppressed when they are the same string, which is what a card
-            with no English name yet renders. */}
-        {print.nameJp && print.nameJp !== print.displayName && (
-          <span className="truncate text-[11px] leading-none text-text-muted">
-            {print.nameJp}
+            is the display name for almost every card, so the JP line is the
+            collector's link back to what is printed on the card itself. With
+            no English name, the code and rarity lead and it sits underneath. */}
+        {japaneseName && (
+          <span lang="ja" className="truncate text-[11px] leading-none text-text-muted">
+            {japaneseName}
           </span>
         )}
 
         <div className="mono flex flex-wrap items-center gap-x-1.5 text-[10px] leading-relaxed text-text-muted">
-          <span>{print.cardCode}</span>
+          {!noEnglish && <span>{print.cardCode}</span>}
           {(print.releaseCode || print.releaseProductId) && (
             <>
-              <span aria-hidden="true">·</span>
+              {!noEnglish && <span aria-hidden="true">·</span>}
               {/* "Found in", not "Set": for a reprint this product is a later
                   release than the set the card came from. */}
               <span>
@@ -168,9 +173,9 @@ export function PrintCardTile({
             absence is the signal. The art ordinal appears only when even
             these leave two tiles reading identically. */}
         <div className="flex min-h-[18px] flex-wrap items-center gap-1.5">
-          {print.rarityTerm && <RarityTermBadge term={print.rarityTerm} />}
-          {print.specialPrint && <SpecialPrintBadge term={print.specialPrint} />}
-          {print.unknownRarityToken && <UnknownRarityBadge token={print.unknownRarityToken} />}
+          {showRarityTerm && <RarityTermBadge term={print.rarityTerm!} />}
+          {showSpecialPrint && <SpecialPrintBadge term={print.specialPrint!} />}
+          {showUnknownRarity && <UnknownRarityBadge token={print.unknownRarityToken!} />}
           {printingType && (
             <span
               className="mono inline-flex rounded border border-accent-gold/30 bg-accent-gold/10 px-1.5 py-px text-[10px] font-medium tracking-wide text-accent-gold"

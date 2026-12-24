@@ -136,6 +136,10 @@
   transform:rotate(3deg);
 }
 
+.artStrip {
+  display:none;
+}
+
 .wave {
   display:block;
   width:100%;
@@ -302,17 +306,17 @@
   .search {
     margin-top:1rem;
   }
-  .fan {
-    max-width:320px;
-    width:100%;
-    margin-inline:auto;
-    padding:1rem 1.25rem;
+  /* A slim art strip under the headline replaces the fan on narrow screens.
+     It keeps its height while loading so the search field does not move. */
+  .artStrip {
+    display:flex;
+    gap:.5rem;
+    height:88px;
+    margin-top:.75rem;
   }
-  .fan a {
-    width:38%;
-  }
-  .fan a+a {
-    margin-left:-7%;
+  .artStrip a {
+    width:63px;
+    flex:none;
   }
   .home [data-atlas-chapter] > div > span {
     font-size:3rem;
@@ -366,3 +370,8 @@
 .supporting { max-width: 42ch; margin-top: 1.2rem; color: #b5c6cd; line-height: 1.7; }
 .intentLinks { display: flex; flex-wrap: wrap; gap: 12px 20px; margin-top: 20px; color: #d6b66f; font-size: 14px; }
 .intentLinks a { min-height: 44px; display: inline-flex; align-items: center; }
+
+@media(max-width:767px) {
+  .heroLoading { display:none; }
+  .supporting { margin-top:.75rem; }
+}

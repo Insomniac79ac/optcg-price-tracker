@@ -67,6 +67,11 @@ export function catalogueParams(filters: PrintCatalogueFilters): PrintCatalogueP
   };
 }
 
+/** Clearing filters keeps the chosen sort: sort orders results, it does not narrow them. */
+export function clearPrintFilters(filters: PrintCatalogueFilters): PrintCatalogueFilters {
+  return { ...EMPTY_PRINT_FILTERS, sort: filters.sort };
+}
+
 export function toggleFilter(values: string[], value: string): string[] {
   return values.includes(value) ? values.filter((entry) => entry !== value) : [...values, value];
 }

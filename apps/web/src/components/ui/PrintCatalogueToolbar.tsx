@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { classifyRarityToken } from "@/lib/terminology";
 import type { PrintCatalogueFacets, PrintCatalogueSort } from "@/lib/prints";
-import { collectorRefinementCount, EMPTY_PRINT_FILTERS, type PrintCatalogueFilters } from "@/lib/catalogueState";
+import { clearPrintFilters, collectorRefinementCount, type PrintCatalogueFilters } from "@/lib/catalogueState";
 import { CatalogueDialog } from "./CatalogueDialog";
 import type { ReleaseCatalogueItem } from "@/lib/releases";
 import { ReleaseSelector } from "./ReleaseSelector";
@@ -44,9 +44,13 @@ export function PrintCatalogueToolbar({ filters, facets, releases, onChange, leg
       {legend}
     </div>
     {open && <CatalogueDialog label="Filters" sheet onClose={() => setOpen(false)}>
+      <div className="mt-4 flex items-center justify-between gap-3 text-sm text-text-secondary">
+        <span aria-hidden="true">Sort</span>
+        <PrintCatalogueSortControl value={draft.sort} onChange={(sort) => setDraft({ ...draft, sort })} />
+      </div>
       <CatalogueFilterFields releases={releases} filters={draft} facets={facets} onChange={setDraft} />
       <div className="sticky bottom-0 mt-5 flex gap-3 border-t border-border-default bg-bg-elevated pt-4">
-        <button type="button" onClick={() => setDraft(EMPTY_PRINT_FILTERS)} className="min-h-11 flex-1 rounded-control border border-border-default">Clear all</button>
+        <button type="button" onClick={() => setDraft(clearPrintFilters(draft))} className="min-h-11 flex-1 rounded-control border border-border-default">Clear all</button>
         <button type="button" onClick={() => { onChange(draft); setOpen(false); }} className="min-h-11 flex-1 rounded-control border border-accent-gold text-parchment">Apply filters</button>
       </div>
     </CatalogueDialog>}
