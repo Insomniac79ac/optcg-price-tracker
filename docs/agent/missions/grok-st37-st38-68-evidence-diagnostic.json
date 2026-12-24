@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "mission": "Read-only diagnostic st37-st38-68-evidence-readonly (issue #393): evidence for 68 fixed ST-37 and ST-38 Yuyu-Tei candidate listings (releases 387 and 388) before any mapping decision. Three SELECT/WITH statements: st37_st38_listing_identity (one row per expected candidate ID with listing identity evidence, capture completion and snapshot reference state), st37_st38_listing_proposal_history (proposal group and alternative history per expected candidate, keeping candidates without a group, groups without alternatives and superseded groups), st37_st38_official_variant_catalogue (the 34 expected codes for releases 387 and 388 against the base and p1 slots, with missing, duplicate, unknown-release, other-release and additional variants counted separately). Every statement is driven by the fixed expected roster, keeps missing candidates through outer joins, carries roster totals and a completeness count, and has a deterministic ORDER BY; a missing Yuyu-Tei source is reported as unknown rather than as an empty result. No raw URL, image or private data is exported. No schema change, no row written, no source request, no collector upload, no workflow edit (the diagnostic input is a typed name).",
+  "target": "staging",
+  "classification": "GREEN",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "scripts/diagnostics/st37-st38-68-evidence-readonly.sql"
+      ],
+      "effects": [
+        "state_observation"
+      ],
+      "reason": "New read-only diagnostic file with three SELECT/WITH statements over catalogue tables, snapshots and Yuyu-Tei candidate, capture and proposal tables. Reads no user, account, session or token table."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "ops-readonly db-diagnostic"
+      ],
+      "routes": [
+        "Read-only staging Postgres session (default_transaction_read_only=on)"
+      ],
+      "dependencies": [
+        "staging at 1144fef3 (#392 merge)"
+      ],
+      "deployment_impact": "A new read-only report. No collector upload, no schema change, no workflow change. No Railway service rebuilds and no collector rolls: the changed paths are outside services/api/**. Merging to staging triggers a Vercel staging web deployment even though no apps/web files change.",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 2
+    },
+    "recovery": {
+      "artifact": "1144fef36d2a8918bc7873a8c7009881b1354492",
+      "procedure": "Native revert PR with its own mission file.",
+      "trigger": "The first ops-readonly db-diagnostic st37-st38-68-evidence-readonly run after merge (the baseline window is that one run) has status other than ok, a statement errors, or its result lacks any of the three sections st37_st38_listing_identity, st37_st38_listing_proposal_history, st37_st38_official_variant_catalogue.",
+      "backup": "Not applicable: no schema change and no row written.",
+      "validation": [
+        "scripts/tests/test_ops_diagnostic_denylist.py",
+        "scripts/tests/test_staging_mission.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "scripts/diagnostics/st37-st38-68-evidence-readonly.sql"
+      ],
+      "observation_window": "The first ops-readonly db-diagnostic st37-st38-68-evidence-readonly run after merge, dispatched at most once and only on the owner's go."
+    }
+  },
+  "diff_sha256": "a751c9219c722a0958818cfb7721b79218c97e3937e7dd359e19cc791fd02c82"
+}
