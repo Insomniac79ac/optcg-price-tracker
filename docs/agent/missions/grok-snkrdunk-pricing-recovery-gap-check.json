@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "mission": "Read-only diagnostic snkrdunk-pricing-recovery-gap-check (issue #397): reconciles a fixed roster of 5,030 prints for SNKRDUNK pricing coverage gaps before any mapping or price decision. Four SELECT/WITH statements: scope_reconciliation (one row per frozen bucket, with exclusive catalogue status counts and language counted separately), gap_buckets_by_snkrdunk_class (SNKRDUNK class breakdown by bucket, including source availability, listing identity state and conflict flags in both directions), exact_proposal_targets_by_bucket (current legacy target and class B exact-only counts, exact pending naming, exact pending recommending, and shared or competing claims, with intersections and differences by bucket), priority_relation_rows (row-level relations for the fixed priority prints, keeping mapping lifecycle, identity and price eligibility separate, with stored listing versus parsed URL identity state). A missing or non-unique SNKRDUNK source is reported as unavailable rather than as zero; invalid or unparseable listing URLs stay unknown; missing evidence is not treated as unmapped; exported fields use allow-listed reason codes. No raw failure text, titles, URLs or private notes are exported. No schema change, no row written, no source request, no collector upload, no workflow edit (the diagnostic input is a typed name). low-risk: no.",
+  "target": "staging",
+  "classification": "GREEN",
+  "red_decisions": {
+    "ambiguous_approval": false,
+    "destructive_migration": false,
+    "identity_weakening": false,
+    "legal_compliance": false,
+    "major_product_or_brand": false,
+    "pricing_methodology": false,
+    "private_data_exposure": false,
+    "production": false,
+    "published_history_rewrite": false,
+    "security_or_secrets_policy": false,
+    "significant_recurring_cost": false,
+    "yuyu_sale_policy": false
+  },
+  "impacts": [
+    {
+      "files": [
+        "scripts/diagnostics/snkrdunk-pricing-recovery-gap-check.sql"
+      ],
+      "effects": [
+        "state_observation"
+      ],
+      "reason": "New read-only diagnostic file with four SELECT/WITH statements over catalogue tables, price observations and SNKRDUNK mapping, proposal, candidate and work tables. Reads no user, account, session or token table."
+    }
+  ],
+  "safeguards": {
+    "impact": {
+      "resources": [
+        "ops-readonly db-diagnostic"
+      ],
+      "routes": [
+        "Read-only staging Postgres session (default_transaction_read_only=on)"
+      ],
+      "dependencies": [
+        "staging at 35da0f47 (#396 merge)"
+      ],
+      "deployment_impact": "A new read-only report. No collector upload, no schema change, no workflow change. Live Railway watch patterns (optcg-price-tracker, market-index-snapshot, official-images-mirror watch services/api/**) are not triggered by this diagnostic-only diff, and no collector code is changed. Merging to staging can still trigger a Vercel staging web deployment even when no apps/web files change. low-risk: no (DATA lane).",
+      "database_writes": 0,
+      "source_requests": 0,
+      "estimated_runtime_minutes": 2
+    },
+    "recovery": {
+      "artifact": "35da0f477ad8bb7cd942befb9eed766e1ec1fceb",
+      "procedure": "Native revert PR with its own mission file.",
+      "trigger": "The first ops-readonly db-diagnostic snkrdunk-pricing-recovery-gap-check run after merge (the baseline window is that one run) has status other than ok, a statement errors, or its result lacks any of the four sections scope_reconciliation, gap_buckets_by_snkrdunk_class, exact_proposal_targets_by_bucket, priority_relation_rows.",
+      "backup": "Not applicable: no schema change and no row written.",
+      "validation": [
+        "scripts/tests/test_ops_diagnostic_denylist.py",
+        "scripts/tests/test_staging_mission.py"
+      ]
+    },
+    "verification": {
+      "required_checks": [
+        "engineering-gate",
+        "policy-gate",
+        "agent-state-tests"
+      ],
+      "post_change": [
+        "scripts/diagnostics/snkrdunk-pricing-recovery-gap-check.sql"
+      ],
+      "observation_window": "The first ops-readonly db-diagnostic snkrdunk-pricing-recovery-gap-check run after merge, dispatched at most once and only on the owner's go."
+    }
+  },
+  "diff_sha256": "698c1aa846b6ecce8f032fd7afe487e28599a5744c63582696343b9634dc933a"
+}
